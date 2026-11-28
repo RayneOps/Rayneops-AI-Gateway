@@ -28,6 +28,14 @@ async function main(): Promise<void> {
         // Log the error class and message only (no connection string, no credentials).
         app.log.warn({ errorName: error.name, errorMessage: error.message }, "database health check failed");
       }),
+    services: {
+      db: database.orm,
+      clientKeyPepper: config.CLIENT_KEY_PEPPER,
+      adminLoginRateLimit: config.ADMIN_LOGIN_RATE_LIMIT,
+      secureCookies: config.NODE_ENV === "production",
+      allowedOrigins: config.CORS_ALLOWED_ORIGINS,
+      rawDatabase: database,
+    },
   });
 
   const shutdown = async (signal: string): Promise<void> => {

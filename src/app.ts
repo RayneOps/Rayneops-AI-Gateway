@@ -5,12 +5,23 @@ import { randomUUID } from "node:crypto";
 import type { AppConfig } from "./config/env.js";
 import { buildLoggerOptions } from "./lib/logger.js";
 import { GatewayError, toErrorEnvelope } from "./lib/errors.js";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
 import { registerHealthRoutes } from "./routes/health.js";
+import { registerAdminAuthRoutes } from "./routes/admin/auth.js";
+import { registerAdminResourceRoutes } from "./routes/admin/resources.js";
+import { registerApplicationRoutes } from "./routes/v1.js";
+import type { Services } from "./services/index.js";
 
 export interface BuildAppOptions {
   config: AppConfig;
   /** Database probe. Injected so tests can run without a database. */
   checkDatabase: () => Promise<boolean>;
+  /**
+   * Phase 2 services (applications, keys, owner auth, models, audit).
+   * Omit to run only the Phase 1 surface (health), which the original tests use.
+   */
+  services?: Services;
 }
 
 /** Accept a caller-supplied request ID only if it is a safe, bounded token. */
@@ -62,11 +73,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   // Restrictive CORS: only explicitly listed origins. An empty list means no browser access.
+  // credentials: true lets the admin UI send its session cookie cross-origin. This is safe only
+  // because the origin list is explicit (a wildcard with credentials is never configured).
   await app.register(cors, {
     origin: config.CORS_ALLOWED_ORIGINS.length > 0 ? config.CORS_ALLOWED_ORIGINS : false,
     methods: ["GET", "POST", "PATCH", "DELETE"],
-    allowedHeaders: ["Authorization", "Content-Type", "X-Request-Id"],
+    allowedHeaders: ["Authorization", "Content-Type", "X-Request-Id", "X-CSRF-Token"],
     exposedHeaders: ["X-Request-Id"],
+    credentials: config.CORS_ALLOWED_ORIGINS.length > 0,
     maxAge: 600,
   });
 
@@ -91,6 +105,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return reply
         .code(error.statusCode)
         .send(toErrorEnvelope(error.type, error.code, error.message, request.id));
+    }
+
+    // Rate limiting (429) uses the same envelope as other errors.
+    if (error.statusCode === 429) {
+      return reply
+        .code(429)
+        .send(
+          toErrorEnvelope(
+            "rate_limit_error",
+            "too_many_requests",
+            "Too many requests. Try again later.",
+            request.id,
+          ),
+        );
     }
 
     // Fastify validation and parser errors carry a 4xx status and a safe message.
@@ -120,6 +148,26 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await registerHealthRoutes(app, { checkDatabase: options.checkDatabase });
+
+  const services = options.services;
+  if (services) {
+    // Cookie parsing for admin sessions. Cookies are never signed or trusted for authorization by themselves:
+    // the session token is looked up in the database on every request.
+    await app.register(cookie);
+
+    // Rate limiting is opt-in per route (global: false), so it cannot accidentally throttle /health.
+    await app.register(rateLimit, { global: false });
+
+    await app.register(
+      async (scope) => {
+        await registerAdminAuthRoutes(scope, services);
+        await registerAdminResourceRoutes(scope, services);
+      },
+      { prefix: "/admin/api/v1" },
+    );
+
+    await app.register(async (scope) => registerApplicationRoutes(scope, services), { prefix: "/v1" });
+  }
 
   return app;
 }

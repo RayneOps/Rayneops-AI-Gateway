@@ -14,7 +14,8 @@ export default tseslint.config(
   },
   {
     // The migration runner and server entry point print one-line startup messages on purpose.
-    files: ["src/server.ts", "src/db/migrate.ts", "src/config/env.ts"],
+    // The owner CLI prints its own status lines to the terminal by design.
+    files: ["src/server.ts", "src/db/migrate.ts", "src/config/env.ts", "src/cli/create-owner.ts"],
     rules: { "no-console": "off" },
   },
 );
