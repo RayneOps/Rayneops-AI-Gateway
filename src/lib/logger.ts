@@ -11,12 +11,18 @@ import pino, { type Logger, type LoggerOptions } from "pino";
  */
 const SECRET_FIELD_NAMES = [
   "password",
+  "currentPassword",
+  "newPassword",
   "secret",
   "apiKey",
   "api_key",
   "token",
+  "sessionToken",
+  "csrfToken",
   "secretHash",
   "secret_hash",
+  "pepper",
+  "clientKeyPepper",
   "providerSecret",
   "authorization",
 ];

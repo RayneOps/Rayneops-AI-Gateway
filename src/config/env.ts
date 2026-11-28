@@ -45,6 +45,15 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+
+  // Server-side pepper for client API key hashes. Keep it out of the database and out of Git.
+  // Generate locally with: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+  // Changing it invalidates every issued client key.
+  CLIENT_KEY_PEPPER: z.string().min(32, { message: "must be at least 32 characters" }).max(256),
+
+  // Maximum owner login attempts per client IP in any 15-minute window (HTTP layer).
+  // Account lockout after repeated wrong passwords is a separate control in the admin auth service.
+  ADMIN_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).max(1000).default(10),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
@@ -73,6 +82,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   if (result.data.NODE_ENV === "production" && result.data.CORS_ALLOWED_ORIGINS.includes("*")) {
     throw new ConfigError("Invalid configuration: wildcard CORS origin is not allowed in production");
+  }
+
+  // Refuse placeholder secrets from .env.example in production.
+  if (result.data.NODE_ENV === "production" && result.data.CLIENT_KEY_PEPPER.includes("CHANGE_ME")) {
+    throw new ConfigError("Invalid configuration: CLIENT_KEY_PEPPER still contains a placeholder value");
   }
 
   return result.data;
