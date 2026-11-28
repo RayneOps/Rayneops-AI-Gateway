@@ -1,9 +1,9 @@
+import "dotenv/config";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { loadConfig } from "../config/env.js";
 
 /**
  * Migration runner. Run with: npm run db:migrate
@@ -11,13 +11,19 @@ import { loadConfig } from "../config/env.js";
  * Migrations use the OWNER database connection (MIGRATION_DATABASE_URL),
  * which can change the schema. The running server uses DATABASE_URL, a
  * least-privilege role that can only read and write data.
- * Falling back to DATABASE_URL keeps local development simple.
+ *
+ * `import "dotenv/config"` loads the local .env file first. Without it this
+ * script cannot see the values that server.ts reads from .env.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.join(here, "migrations");
 
 async function main(): Promise<void> {
-  const url = process.env.MIGRATION_DATABASE_URL ?? loadConfig().DATABASE_URL;
+  // Owner URL is required for schema changes. Do not fall back to the app role.
+  const url = process.env.MIGRATION_DATABASE_URL;
+  if (!url) {
+    throw new Error("MIGRATION_DATABASE_URL is not set. Add it to your local .env file (see .env.example).");
+  }
   const sql = postgres(url, { max: 1, connect_timeout: 5 });
   try {
     await migrate(drizzle(sql), { migrationsFolder });

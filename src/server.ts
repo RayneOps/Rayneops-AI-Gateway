@@ -23,7 +23,11 @@ async function main(): Promise<void> {
   const database = createDatabase(config.DATABASE_URL);
   const app = await buildApp({
     config,
-    checkDatabase: () => pingDatabase(database.sql),
+    checkDatabase: () =>
+      pingDatabase(database.sql, 2000, (error) => {
+        // Log the error class and message only (no connection string, no credentials).
+        app.log.warn({ errorName: error.name, errorMessage: error.message }, "database health check failed");
+      }),
   });
 
   const shutdown = async (signal: string): Promise<void> => {

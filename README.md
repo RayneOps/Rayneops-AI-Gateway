@@ -10,18 +10,18 @@ A private, multi-provider AI API Gateway for RayneOps. Internal RayneOps applica
 
 ## What exists today (Phase 1)
 
-| Area | Status |
-|---|---|
-| Strict TypeScript project | Done |
-| Startup configuration validation (Zod) | Done, tested |
-| `GET /health` (non-sensitive) | Done, tested |
-| Request IDs (generated or validated, echoed in `X-Request-Id`) | Done, tested |
-| Redacted structured logging (Pino) | Done, tested |
-| Documented JSON error envelope | Done, tested |
-| Body size limit, JSON-only parsing, restrictive CORS, security headers | Done, tested |
-| Database connection and baseline migration (`app_meta` table) | Written; **not yet run against a live database** (see below) |
-| Docker Compose PostgreSQL with least-privilege app role | Written; **not yet run** (Docker engine was not running) |
-| Client keys, admin login, providers, routing | Not started (later phases) |
+| Area                                                                   | Status                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Strict TypeScript project                                              | Done                                                         |
+| Startup configuration validation (Zod)                                 | Done, tested                                                 |
+| `GET /health` (non-sensitive)                                          | Done, tested                                                 |
+| Request IDs (generated or validated, echoed in `X-Request-Id`)         | Done, tested                                                 |
+| Redacted structured logging (Pino)                                     | Done, tested                                                 |
+| Documented JSON error envelope                                         | Done, tested                                                 |
+| Body size limit, JSON-only parsing, restrictive CORS, security headers | Done, tested                                                 |
+| Database connection and baseline migration (`app_meta` table)          | Written; **not yet run against a live database** (see below) |
+| Docker Compose PostgreSQL with least-privilege app role                | Written; **not yet run** (Docker engine was not running)     |
+| Client keys, admin login, providers, routing                           | Not started (later phases)                                   |
 
 ---
 
@@ -48,6 +48,7 @@ Copy-Item .env.example .env
 #    Generate one with:  node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 
 # 3. Start the local PostgreSQL container (requires Docker Desktop running)
+#    Exposed on host port 5433 (not 5432), because other local projects use 5432.
 docker compose up -d
 
 # 4. Apply database migrations (uses the owner role in MIGRATION_DATABASE_URL)
@@ -84,17 +85,17 @@ If the database is down: `503` with `{"status":"degraded","checks":{"database":"
 
 ## Commands
 
-| Command | Purpose |
-|---|---|
-| `npm run dev` | Run the gateway with auto-reload |
-| `npm run build` | Compile TypeScript to `dist/` |
-| `npm start` | Run the compiled build (`node dist/server.js`) |
-| `npm run typecheck` | TypeScript type check, no output |
-| `npm test` | Run the automated test suite (Vitest) |
-| `npm run lint` | ESLint |
-| `npm run format` / `npm run format:check` | Prettier |
-| `npm run db:migrate` | Apply pending migrations |
-| `npm run db:generate` | Generate a new migration after editing `src/db/schema.ts` (name it with `npx drizzle-kit generate --name <name>`) |
+| Command                                   | Purpose                                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                             | Run the gateway with auto-reload                                                                                  |
+| `npm run build`                           | Compile TypeScript to `dist/`                                                                                     |
+| `npm start`                               | Run the compiled build (`node dist/server.js`)                                                                    |
+| `npm run typecheck`                       | TypeScript type check, no output                                                                                  |
+| `npm test`                                | Run the automated test suite (Vitest)                                                                             |
+| `npm run lint`                            | ESLint                                                                                                            |
+| `npm run format` / `npm run format:check` | Prettier                                                                                                          |
+| `npm run db:migrate`                      | Apply pending migrations                                                                                          |
+| `npm run db:generate`                     | Generate a new migration after editing `src/db/schema.ts` (name it with `npx drizzle-kit generate --name <name>`) |
 
 ---
 
@@ -104,17 +105,33 @@ All configuration comes from environment variables, validated at startup. The pr
 
 See [.env.example](.env.example) for every variable with a placeholder value. Key variables:
 
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | Runtime connection (least-privilege `rayneops_app` role) |
-| `MIGRATION_DATABASE_URL` | Schema-change connection (`rayneops_owner`); used only by migrations |
-| `HOST` / `PORT` | Listen address. Default `127.0.0.1:3000` (local only) |
-| `BODY_LIMIT_BYTES` | Maximum request body size (default 1 MiB) |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed browser origins. Empty = none. `*` is refused in production |
-| `TRUST_PROXY` | Set `true` only behind a trusted reverse proxy |
-| `LOG_LEVEL` | `info` by default |
+| Variable                 | Purpose                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | Runtime connection (least-privilege `rayneops_app` role)                            |
+| `MIGRATION_DATABASE_URL` | Schema-change connection (`rayneops_owner`); used only by migrations                |
+| `HOST` / `PORT`          | Listen address. Default `127.0.0.1:3000` (local only)                               |
+| `BODY_LIMIT_BYTES`       | Maximum request body size (default 1 MiB)                                           |
+| `CORS_ALLOWED_ORIGINS`   | Comma-separated allowed browser origins. Empty = none. `*` is refused in production |
+| `TRUST_PROXY`            | Set `true` only behind a trusted reverse proxy                                      |
+| `LOG_LEVEL`              | `info` by default                                                                   |
 
 ---
+
+## Troubleshooting
+
+| Symptom                                                        | Cause                                                                     | Fix                                                                                                                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health` returns `503` with `"database":"down"`           | Gateway cannot reach PostgreSQL, or the URL points at the wrong port      | Check `docker ps` shows `rayneops-gateway-db (healthy)` with `127.0.0.1:5433->5432`. Check the port in `DATABASE_URL` is `5433`. Check the server log, which names the error class |
+| `Bind for 127.0.0.1:5432 failed: port is already allocated`    | Another container or program already uses host port 5432                  | This project uses 5433. Do not stop the other project's database unless you own it                                                                                                 |
+| `MIGRATION_DATABASE_URL is not set`                            | `.env` is missing the owner URL, or the file is not in the project folder | Copy `.env.example` to `.env` and fill it in                                                                                                                                       |
+| `npm run dev` appears to run but `/health` shows old behaviour | An older dev server is still listening on port 3000                       | Find it with `Get-NetTCPConnection -LocalPort 3000`, then stop that process                                                                                                        |
+| Port 3000 in use when starting                                 | Another instance of the gateway is running                                | Stop the old instance first, or set `PORT` in `.env`                                                                                                                               |
+
+To verify the database by hand (the password is read from the container's environment, never typed into the command):
+
+```powershell
+docker exec rayneops-gateway-db psql -U rayneops_owner -d rayneops_gateway -c "\dt"
+```
 
 ## Testing
 

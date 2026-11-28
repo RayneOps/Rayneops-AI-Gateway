@@ -1,6 +1,6 @@
 # Architecture
 
-Audience: the founder and future maintainers. This document explains *why* the Gateway is shaped the way it is. See the README for how to run it.
+Audience: the founder and future maintainers. This document explains _why_ the Gateway is shaped the way it is. See the README for how to run it.
 
 ## 1. Shape of the system
 
@@ -39,44 +39,44 @@ Internal RayneOps app
 
 ## 3. Phase 1 decisions and why
 
-| Decision | Reason |
-|---|---|
-| Fastify over Express | Built-in schema validation, fast, good plugin model for security headers and CORS. |
-| Zod for configuration | Clear, typed validation that fails at startup instead of at the first request. |
-| Pino with a redaction list | Structured JSON logs. Redaction is a safety net; the primary control is not logging sensitive data at all. |
-| `genReqId` instead of Fastify's `requestIdHeader` | Fastify would accept any incoming ID unchecked. Ours only accepts well-formed IDs, blocking log injection. |
-| JSON-only body parser | Keeps route input predictable and blocks form/multipart surprises. |
-| Health returns status only | Monitoring needs yes/no. Versions and hostnames help attackers. |
-| Separate `DATABASE_URL` and `MIGRATION_DATABASE_URL` | The running service cannot alter the schema. A compromised request path cannot drop tables. |
-| Compose binds to `127.0.0.1` | The local database is never reachable from the network. |
-| Drizzle over a heavier ORM | Thin layer over SQL; migrations are plain SQL files you can read and review. |
+| Decision                                             | Reason                                                                                                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Fastify over Express                                 | Built-in schema validation, fast, good plugin model for security headers and CORS.                         |
+| Zod for configuration                                | Clear, typed validation that fails at startup instead of at the first request.                             |
+| Pino with a redaction list                           | Structured JSON logs. Redaction is a safety net; the primary control is not logging sensitive data at all. |
+| `genReqId` instead of Fastify's `requestIdHeader`    | Fastify would accept any incoming ID unchecked. Ours only accepts well-formed IDs, blocking log injection. |
+| JSON-only body parser                                | Keeps route input predictable and blocks form/multipart surprises.                                         |
+| Health returns status only                           | Monitoring needs yes/no. Versions and hostnames help attackers.                                            |
+| Separate `DATABASE_URL` and `MIGRATION_DATABASE_URL` | The running service cannot alter the schema. A compromised request path cannot drop tables.                |
+| Compose binds to `127.0.0.1`                         | The local database is never reachable from the network.                                                    |
+| Drizzle over a heavier ORM                           | Thin layer over SQL; migrations are plain SQL files you can read and review.                               |
 
 ## 4. Trust boundaries
 
-| Boundary | Trust | Control |
-|---|---|---|
-| Internal app → Gateway | Untrusted until authenticated | Client key (Phase 2), payload validation, size limit |
-| Admin browser → admin routes | Separate from client keys | Admin session cookie, CSRF, role checks, audit (Phase 2/5) |
-| Gateway → provider | Outbound only | Allow-listed host from trusted adapter code; no client-supplied URLs (SSRF prevention) |
-| Gateway → database | Least privilege | `rayneops_app` role has data-only rights |
-| Operator → secrets | Local `.env` now; secret manager later | Never in chat, Git or logs |
+| Boundary                     | Trust                                  | Control                                                                                |
+| ---------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------- |
+| Internal app → Gateway       | Untrusted until authenticated          | Client key (Phase 2), payload validation, size limit                                   |
+| Admin browser → admin routes | Separate from client keys              | Admin session cookie, CSRF, role checks, audit (Phase 2/5)                             |
+| Gateway → provider           | Outbound only                          | Allow-listed host from trusted adapter code; no client-supplied URLs (SSRF prevention) |
+| Gateway → database           | Least privilege                        | `rayneops_app` role has data-only rights                                               |
+| Operator → secrets           | Local `.env` now; secret manager later | Never in chat, Git or logs                                                             |
 
 ## 5. Threat model (summary)
 
-| Threat | Mitigation | Status |
-|---|---|---|
-| Secrets committed to Git | `.gitignore`, `.env.example` placeholders only | In place |
-| Secrets in logs | Redaction paths, no request-object logging, query strings stripped | In place, tested |
-| Log injection via request ID | Only well-formed IDs accepted | In place, tested |
-| Oversized payloads (resource exhaustion) | Body limit (413), request timeout | In place, tested (limit) |
-| Browser-based data theft | CORS deny-by-default, security headers | In place, tested |
-| Stack traces leaking internals | Generic 500 envelope, safe 4xx messages | In place, tested |
-| Schema tampering by the app | Separate owner and app DB roles | Written; verify once DB runs |
-| Revoked or wrong-app keys | Key service | Phase 2 |
-| Provider credential exposure | Server-side only, write-only in admin UI | Phase 3/5 |
-| SSRF via model/provider input | Upstream URL fixed in adapter code | Phase 3 |
-| Prompt injection / model-generated code | Gateway never executes model output | By design (no tool execution) |
-| Brute-force admin login | Rate limiting and lockout | Phase 2 |
+| Threat                                   | Mitigation                                                         | Status                        |
+| ---------------------------------------- | ------------------------------------------------------------------ | ----------------------------- |
+| Secrets committed to Git                 | `.gitignore`, `.env.example` placeholders only                     | In place                      |
+| Secrets in logs                          | Redaction paths, no request-object logging, query strings stripped | In place, tested              |
+| Log injection via request ID             | Only well-formed IDs accepted                                      | In place, tested              |
+| Oversized payloads (resource exhaustion) | Body limit (413), request timeout                                  | In place, tested (limit)      |
+| Browser-based data theft                 | CORS deny-by-default, security headers                             | In place, tested              |
+| Stack traces leaking internals           | Generic 500 envelope, safe 4xx messages                            | In place, tested              |
+| Schema tampering by the app              | Separate owner and app DB roles                                    | Written; verify once DB runs  |
+| Revoked or wrong-app keys                | Key service                                                        | Phase 2                       |
+| Provider credential exposure             | Server-side only, write-only in admin UI                           | Phase 3/5                     |
+| SSRF via model/provider input            | Upstream URL fixed in adapter code                                 | Phase 3                       |
+| Prompt injection / model-generated code  | Gateway never executes model output                                | By design (no tool execution) |
+| Brute-force admin login                  | Rate limiting and lockout                                          | Phase 2                       |
 
 ## 6. Known limitations at Phase 1
 
@@ -87,9 +87,9 @@ Internal RayneOps app
 
 ## 7. Data retention (planned, enforced from Phase 4)
 
-| Data | Retention | Reason |
-|---|---|---|
-| Request/usage events | 90 days, configurable | Operational analysis and billing reconciliation |
-| Audit events | 1 year, configurable | Security investigations |
-| Health snapshots | 30 days | Trend review |
-| Prompts and responses | Not stored by default | Privacy and data minimisation |
+| Data                  | Retention             | Reason                                          |
+| --------------------- | --------------------- | ----------------------------------------------- |
+| Request/usage events  | 90 days, configurable | Operational analysis and billing reconciliation |
+| Audit events          | 1 year, configurable  | Security investigations                         |
+| Health snapshots      | 30 days               | Trend review                                    |
+| Prompts and responses | Not stored by default | Privacy and data minimisation                   |
