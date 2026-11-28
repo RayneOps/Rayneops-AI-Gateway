@@ -6,6 +6,8 @@ import { loadConfig } from "../src/config/env.js";
 const baseEnv = {
   DATABASE_URL: "postgres://rayneops_app:not-a-real-password@127.0.0.1:5432/rayneops_gateway",
   LOG_LEVEL: "silent",
+  // Test-only pepper. Never a real value.
+  CLIENT_KEY_PEPPER: "test-only-pepper-0123456789abcdefghijklmnop",
 };
 
 const openApps: FastifyInstance[] = [];

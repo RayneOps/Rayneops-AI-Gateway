@@ -3,6 +3,8 @@ import { ConfigError, loadConfig } from "../src/config/env.js";
 
 const validEnv = {
   DATABASE_URL: "postgres://rayneops_app:not-a-real-password@127.0.0.1:5432/rayneops_gateway",
+  // Test-only pepper. Never a real value.
+  CLIENT_KEY_PEPPER: "test-only-pepper-0123456789abcdefghijklmnop",
 };
 
 describe("loadConfig", () => {
