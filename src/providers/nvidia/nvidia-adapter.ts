@@ -1,0 +1,239 @@
+import {
+  BaseProviderAdapter,
+} from "../interfaces/base-adapter.js";
+import type {
+  ProviderCapabilities,
+  ChatCompletionRequest,
+  ChatCompletionResponse,
+  ChatCompletionStreamChunk,
+} from "../interfaces/types.js";
+import { ProviderError } from "../interfaces/errors.js";
+
+interface NvidiaChatRequest {
+  model: string;
+  messages: Array<{
+    role: "system" | "user" | "assistant";
+    content: string;
+  }>;
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
+  stream?: boolean;
+  stop?: string | string[];
+}
+
+interface NvidiaChatResponse {
+  id: string;
+  object: "chat.completion";
+  created: number;
+  model: string;
+  choices: Array<{
+    index: number;
+    message: {
+      role: "assistant";
+      content: string;
+    };
+    finish_reason: "stop" | "length" | "content_filter" | "error";
+  }>;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+}
+
+interface NvidiaStreamChunk {
+  id: string;
+  object: "chat.completion.chunk";
+  created: number;
+  model: string;
+  choices: Array<{
+    index: number;
+    delta: {
+      role?: "assistant";
+      content?: string;
+    };
+    finish_reason: "stop" | "length" | "content_filter" | "error" | null;
+  }>;
+}
+
+export class NvidiaAdapter extends BaseProviderAdapter {
+  readonly providerId = "nvidia";
+  readonly providerName = "NVIDIA";
+  readonly capabilities: ProviderCapabilities = {
+    chatCompletion: true,
+    streaming: true,
+    systemPrompt: true,
+    conversationHistory: true,
+    vision: false,
+    audio: false,
+    functionCalling: false,
+  };
+  readonly supportedModels: string[] = [
+    "meta/llama-3.1-405b-instruct",
+    "meta/llama-3.1-70b-instruct",
+    "meta/llama-3.1-8b-instruct",
+    "nvidia/nemotron-3-ultra",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "google/gemma-2-9b-it",
+    "google/gemma-2-27b-it",
+    "mistralai/mistral-7b-instruct-v0.3",
+    "microsoft/phi-3.5-mini-instruct",
+    "upstage/solar-10.7b-instruct",
+  ];
+
+  protected readonly defaultBaseUrl = "https://integrate.api.nvidia.com/v1";
+  protected readonly defaultTimeoutMs = 120000;
+  protected readonly defaultMaxRetries = 2;
+
+  async chatCompletion(request: ChatCompletionRequest): Promise<ChatCompletionResponse> {
+    if (!this.isConfigured()) {
+      throw ProviderError.configurationError(this.providerId);
+    }
+
+    const nvidiaRequest = this.transformRequest(request);
+    const url = `${this.getBaseUrl()}/chat/completions`;
+
+    const { data, response } = await this.fetchWithRetry<NvidiaChatResponse>(url, {
+      method: "POST",
+      body: JSON.stringify(nvidiaRequest),
+    });
+
+    return this.transformResponse(data, response.headers.get("x-request-id") || undefined);
+  }
+
+  async *chatCompletionStream(request: ChatCompletionRequest): AsyncIterable<ChatCompletionStreamChunk> {
+    if (!this.isConfigured()) {
+      throw ProviderError.configurationError(this.providerId);
+    }
+
+    const nvidiaRequest = this.transformRequest(request, true);
+    const url = `${this.getBaseUrl()}/chat/completions`;
+
+    const response = await this.fetchStream(url, {
+      method: "POST",
+      body: JSON.stringify(nvidiaRequest),
+    });
+
+    const reader = response.body?.getReader();
+    if (!reader) {
+      throw ProviderError.unavailable(this.providerId);
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed === "data: [DONE]") continue;
+          if (!trimmed.startsWith("data: ")) continue;
+
+          try {
+            const chunk = JSON.parse(trimmed.slice(6)) as NvidiaStreamChunk;
+            yield this.transformStreamChunk(chunk);
+          } catch {
+            // Ignore parse errors in streaming
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  protected async performHealthCheck(): Promise<boolean> {
+    const url = `${this.getBaseUrl()}/models`;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: this.getHeaders(),
+      signal: AbortSignal.timeout(10000),
+    });
+    return response.ok;
+  }
+
+  private transformRequest(request: ChatCompletionRequest, isStream = false): NvidiaChatRequest {
+    const messages = request.messages
+      .filter((msg) => msg.role !== "tool")
+      .map((msg) => this.transformMessage(msg));
+
+    return {
+      model: request.model,
+      messages,
+      temperature: request.temperature ?? 0.7,
+      top_p: request.topP ?? 1.0,
+      max_tokens: request.maxTokens,
+      stream: isStream || (request.stream ?? false),
+      stop: request.stop,
+    };
+  }
+
+  private transformMessage(msg: ChatCompletionRequest["messages"][0]): NvidiaChatRequest["messages"][0] {
+    let content: string;
+
+    if (typeof msg.content === "string") {
+      content = msg.content;
+    } else {
+      content = msg.content
+        .filter((part) => part.type === "text")
+        .map((part) => part.text || "")
+        .join("\n");
+    }
+
+    const role = msg.role === "tool" ? "user" : msg.role;
+    return {
+      role: role as "system" | "user" | "assistant",
+      content,
+    };
+  }
+
+  private transformResponse(data: NvidiaChatResponse, providerRequestId?: string): ChatCompletionResponse {
+    return {
+      id: data.id,
+      object: "chat.completion",
+      created: data.created,
+      model: data.model,
+      choices: data.choices.map((choice) => ({
+        index: choice.index,
+        message: {
+          role: choice.message.role,
+          content: choice.message.content,
+        },
+        finishReason: choice.finish_reason,
+      })),
+      usage: data.usage
+        ? {
+            promptTokens: data.usage.prompt_tokens,
+            completionTokens: data.usage.completion_tokens,
+            totalTokens: data.usage.total_tokens,
+          }
+        : undefined,
+      providerRequestId,
+    };
+  }
+
+  private transformStreamChunk(chunk: NvidiaStreamChunk): ChatCompletionStreamChunk {
+    return {
+      id: chunk.id,
+      object: "chat.completion.chunk",
+      created: chunk.created,
+      model: chunk.model,
+      choices: chunk.choices.map((choice) => ({
+        index: choice.index,
+        delta: {
+          role: choice.delta.role,
+          content: choice.delta.content,
+        },
+        finishReason: choice.finish_reason,
+      })),
+    };
+  }
+}

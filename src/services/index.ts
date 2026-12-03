@@ -1,5 +1,6 @@
 import type { Database } from "../db/client.js";
 import type { DbHandle } from "./types.js";
+import type { ProviderRegistry } from "../providers/interfaces/types.js";
 
 /**
  * Service container. Built once at startup and passed to route plugins.
@@ -18,4 +19,6 @@ export interface Services {
   allowedOrigins: string[];
   /** Raw connection, kept for shutdown and tests. */
   rawDatabase?: Database;
+  /** Provider registry for routing requests to AI providers. */
+  providerRegistry: ProviderRegistry;
 }

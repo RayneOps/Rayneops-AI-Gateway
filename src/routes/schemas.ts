@@ -103,3 +103,45 @@ export const updateModelBody = z
   .refine((v) => Object.keys(v).length > 0, { message: "at least one field is required" });
 
 export const emptyBody = z.object({}).strict();
+
+// Chat completion request (OpenAI-compatible)
+const chatMessageContent = z.union([
+  z.string(),
+  z.array(
+    z.object({
+      type: z.enum(["text", "image_url"]),
+      text: z.string().optional(),
+      image_url: z.object({ url: z.string().url(), detail: z.enum(["low", "high", "auto"]).optional() }).optional(),
+    }),
+  ),
+]);
+
+const chatMessage = z
+  .object({
+    role: z.enum(["system", "user", "assistant", "tool"]),
+    content: chatMessageContent,
+    name: z.string().max(64).optional(),
+    tool_calls: z
+      .array(
+        z.object({
+          id: z.string(),
+          type: z.literal("function"),
+          function: z.object({ name: z.string(), arguments: z.string() }),
+        }),
+      )
+      .optional(),
+    tool_call_id: z.string().optional(),
+  })
+  .strict();
+
+export const chatCompletionBody = z
+  .object({
+    model: z.string().min(1).max(128),
+    messages: z.array(chatMessage).min(1).max(100),
+    temperature: z.number().min(0).max(2).optional(),
+    top_p: z.number().min(0).max(1).optional(),
+    max_tokens: z.number().int().min(1).max(100000).optional(),
+    stream: z.boolean().default(false),
+    stop: z.union([z.string(), z.array(z.string()).max(4)]).optional(),
+  })
+  .strict();

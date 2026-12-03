@@ -2,12 +2,15 @@ import "dotenv/config";
 import { loadConfig, ConfigError } from "./config/env.js";
 import { createDatabase, pingDatabase } from "./db/client.js";
 import { buildApp } from "./app.js";
+import { listModels } from "./services/models.js";
+import { ProviderRegistryImpl } from "./providers/registry/provider-registry.js";
+import { initializeProviderAdapters, updateProviderModelMap, shutdownProviderAdapters } from "./providers/providers.js";
 
 /**
  * Process entry point.
  *
- * Startup order: validate configuration -> connect to the database -> build the app -> listen.
- * Shutdown: on SIGINT/SIGTERM stop accepting requests, then close the database pool.
+ * Startup order: validate configuration -> connect to the database -> build the app -> initialize providers -> listen.
+ * Shutdown: on SIGINT/SIGTERM stop accepting requests, shutdown providers, then close the database pool.
  */
 async function main(): Promise<void> {
   let config;
@@ -21,6 +24,17 @@ async function main(): Promise<void> {
   }
 
   const database = createDatabase(config.DATABASE_URL);
+
+  // Create provider registry
+  const providerRegistry: ProviderRegistryImpl = new ProviderRegistryImpl();
+
+  // Load models from database and update provider registry
+  const models = await listModels(database.orm);
+  updateProviderModelMap(providerRegistry, models);
+
+  // Initialize provider adapters
+  await initializeProviderAdapters(config, providerRegistry);
+
   const app = await buildApp({
     config,
     checkDatabase: () =>
@@ -35,11 +49,13 @@ async function main(): Promise<void> {
       secureCookies: config.NODE_ENV === "production",
       allowedOrigins: config.CORS_ALLOWED_ORIGINS,
       rawDatabase: database,
+      providerRegistry,
     },
   });
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, "shutting down");
+    await shutdownProviderAdapters(providerRegistry);
     await app.close();
     await database.close();
     process.exit(0);

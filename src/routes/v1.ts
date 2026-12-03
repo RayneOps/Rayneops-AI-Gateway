@@ -3,6 +3,7 @@ import { requireApplicationKey } from "../auth/application-auth.js";
 import { GatewayError } from "../lib/errors.js";
 import { listPermittedModels } from "../services/models.js";
 import type { Services } from "../services/index.js";
+import { registerChatRoutes } from "./chat.js";
 
 /**
  * Application routes, mounted at /v1.
@@ -56,4 +57,7 @@ export async function registerApplicationRoutes(app: FastifyInstance, services: 
       };
     });
   });
+
+  // Chat completion routes
+  await registerChatRoutes(app, services);
 }

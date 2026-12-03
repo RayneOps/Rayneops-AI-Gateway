@@ -54,6 +54,21 @@ const envSchema = z.object({
   // Maximum owner login attempts per client IP in any 15-minute window (HTTP layer).
   // Account lockout after repeated wrong passwords is a separate control in the admin auth service.
   ADMIN_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).max(1000).default(10),
+
+  // Provider API keys (server-side only, never exposed to clients).
+  OPENROUTER_API_KEY: z.string().optional(),
+  NVIDIA_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+
+  // Provider configuration
+  OPENROUTER_BASE_URL: z.string().url().optional(),
+  NVIDIA_BASE_URL: z.string().url().optional(),
+  GEMINI_BASE_URL: z.string().url().optional(),
+
+  // Provider request timeout (ms)
+  PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(120000),
+  // Provider max retries for transient errors
+  PROVIDER_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
