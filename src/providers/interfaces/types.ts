@@ -33,6 +33,8 @@ export interface ChatCompletionRequest {
   stream?: boolean;
   stop?: string | string[];
   systemPrompt?: string;
+  json?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface ChatMessage {
@@ -72,6 +74,7 @@ export interface ChatCompletionChoice {
 }
 
 export interface TokenUsage {
+  cost?: number;
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
@@ -83,6 +86,7 @@ export interface ChatCompletionStreamChunk {
   created: number;
   model: string;
   choices: StreamChoice[];
+  usage?: TokenUsage;
 }
 
 export interface StreamChoice {
@@ -94,7 +98,8 @@ export interface StreamChoice {
 export interface ProviderError {
   code: string;
   message: string;
-  category: "auth" | "rate_limit" | "invalid_request" | "server_error" | "timeout" | "unavailable" | "unknown";
+  category:
+    "auth" | "rate_limit" | "invalid_request" | "server_error" | "timeout" | "unavailable" | "unknown";
   retryable: boolean;
   providerRequestId?: string;
   statusCode?: number;

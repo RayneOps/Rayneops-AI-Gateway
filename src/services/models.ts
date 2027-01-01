@@ -19,7 +19,7 @@ import type { Actor, DbHandle } from "./types.js";
  * and is never controlled by client requests.
  */
 
-export const PROVIDERS = ["openrouter", "nvidia", "gemini"] as const;
+export const PROVIDERS = ["openrouter", "nvidia", "gemini", "mock"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 export interface ModelView {

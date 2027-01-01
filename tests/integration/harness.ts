@@ -1,3 +1,5 @@
+import { ProviderRegistryImpl } from "../../src/providers/registry/provider-registry.js";
+import { initializeProviderAdapters } from "../../src/providers/providers.js";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../../src/app.js";
 import { createDatabase, pingDatabase, type Database } from "../../src/db/client.js";
@@ -37,7 +39,10 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     CORS_ALLOWED_ORIGINS: (options.allowedOrigins ?? []).join(","),
   });
   const database = createDatabase(config.DATABASE_URL);
+  const providerRegistry = new ProviderRegistryImpl();
+  await initializeProviderAdapters(config, providerRegistry);
   const services: Services = {
+    providerRegistry,
     db: database.orm,
     clientKeyPepper: config.CLIENT_KEY_PEPPER,
     adminLoginRateLimit: config.ADMIN_LOGIN_RATE_LIMIT,

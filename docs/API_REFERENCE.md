@@ -1,4 +1,4 @@
-# API reference (Phase 2)
+# API reference
 
 Base URL in local development: `http://127.0.0.1:3000`. All examples use placeholder values. Replace them with your own. Never paste real keys or passwords into documents, tickets or chat.
 
@@ -191,15 +191,15 @@ Returns `204`. Every other session of the owner is revoked. Wrong current passwo
 
 ### Applications
 
-| Method | Path                         | Body / query                                 | Response                                                      |
-| ------ | ---------------------------- | -------------------------------------------- | ------------------------------------------------------------- |
-| GET    | `/applications`              | `status=active\|disabled`, `limit`, `offset` | `{ data: [...] }`                                             |
-| POST   | `/applications`              | `{ name, slug, description? }`               | `201` application                                             |
-| GET    | `/applications/:id`          |                                              | application                                                   |
-| PATCH  | `/applications/:id`          | `{ name?, description? }` (at least one)     | application                                                   |
-| POST   | `/applications/:id/enable`   | `{}`                                         | application                                                   |
-| POST   | `/applications/:id/disable`  | `{}`                                         | application                                                   |
-| GET    | `/applications/:id/activity` |                                              | last activity, key counts, 24-hour usage (zero until Phase 4) |
+| Method | Path                         | Body / query                                 | Response                                 |
+| ------ | ---------------------------- | -------------------------------------------- | ---------------------------------------- |
+| GET    | `/applications`              | `status=active\|disabled`, `limit`, `offset` | `{ data: [...] }`                        |
+| POST   | `/applications`              | `{ name, slug, description? }`               | `201` application                        |
+| GET    | `/applications/:id`          |                                              | application                              |
+| PATCH  | `/applications/:id`          | `{ name?, description? }` (at least one)     | application                              |
+| POST   | `/applications/:id/enable`   | `{}`                                         | application                              |
+| POST   | `/applications/:id/disable`  | `{}`                                         | application                              |
+| GET    | `/applications/:id/activity` |                                              | last activity, key counts, 24-hour usage |
 
 Slugs are lowercase letters, digits and single hyphens, 2 to 64 characters. The slug cannot be changed after creation.
 
@@ -218,7 +218,7 @@ curl -s -X POST http://127.0.0.1:3000/admin/api/v1/applications \
 | GET    | `/applications/:id/keys` |                                          | `{ data: [metadata] }`. Never includes the key or its hash              |
 | POST   | `/applications/:id/keys` | `{ name, expiresAt? }`                   | `201 { key, metadata }`. `key` is shown once. `Cache-Control: no-store` |
 | GET    | `/keys/:id`              |                                          | metadata                                                                |
-| GET    | `/keys/:id/usage`        |                                          | last used time and 24-hour usage (zero until Phase 4)                   |
+| GET    | `/keys/:id/usage`        |                                          | last used time and 24-hour usage                                        |
 | POST   | `/keys/:id/revoke`       | `{ reason?: "manual" \| "compromised" }` | metadata (idempotent)                                                   |
 | POST   | `/keys/:id/rotate`       | `{ name?, expiresAt? }`                  | `201 { key, metadata }`. Old key revoked in the same step               |
 
@@ -277,7 +277,7 @@ Create a model. **`providerModelId` must be copied from the provider's documenta
 }
 ```
 
-`provider` must be one of `openrouter`, `nvidia`, `gemini`. Models are created disabled unless you set `enabled: true`. Sending an empty or invented `providerModelId` is your responsibility to avoid; Phase 3 will verify model IDs against live provider listings before routing.
+`provider` must be one of `mock`, `openrouter`, `nvidia`, `gemini`. Models are created disabled unless you set `enabled: true`. Sending an empty or invented `providerModelId` is your responsibility to avoid; verify the upstream account and exact model yourself.
 
 ### Audit log (read only)
 
@@ -331,4 +331,19 @@ console.log(body.data.map((m) => m.id));
 
 Run: `RAYNEOPS_GATEWAY_KEY=<your key> node client.mjs`
 
-Note: `POST /v1/chat/completions` is not implemented yet. It arrives in Phase 3, after provider verification.
+## Inference and operations
+
+GET /ready checks database connectivity and returns ready with 200 or 503. GET /admin serves the sign-in page. The following /v1 paths require a client bearer key.
+
+| Method and path             | Body or result                                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| GET /v1/capabilities        | Per-grant adapter and model feature intersection. Runtime policy and availability are checked during execution. |
+| GET /v1/usage               | Rolling 30-day request counts, measured tokens and average latency for the authenticated application            |
+| POST /v1/chat/completions   | {"model":"rayneops-fast","messages":[{"role":"user","content":"Hello"}],"max_tokens":128}                       |
+| POST /v1/embeddings         | {"model":"rayneops-embedding","input":["one","two"]} returns indexed 16-dimensional mock vectors                |
+| POST /v1/rerank             | {"model":"rayneops-rerank","query":"one","documents":["one","two"],"top_n":1} returns indexed relevance scores  |
+| POST /v1/images/generations | 503 unavailable                                                                                                 |
+
+Chat allows system, user and assistant text. User parts accept text or image_url with inline base64 PNG, JPEG or WebP only. Optional temperature 0 to 2, top_p 0 to 1, max_tokens 1 to 100000 (default 512), stop, stream and response_format {"type":"json_object"}. Camel spellings topP, maxTokens, responseFormat and imageUrl also work. Do not send both spellings. JSON mode validates a complete object and excludes streaming. No tools, audio or schema enforcement. SSE emits data lines followed by [DONE] on success. Treat an error event or missing terminator as incomplete. Usage may be absent. 429 indicates quota or upstream throttling. 503 indicates unavailable routing. See examples/ for executable calls.
+
+Owner endpoints under /admin/api/v1 require session authentication and CSRF on mutations. GET /operations returns totals, daily trends, recent usage, provider state and settings. PATCH /settings replaces {"paused":false,"disabled":[]}. GET and PATCH /applications/:id/policy read and replace application limits. Omitted fields revert to defaults. Defaults are {"environment":"development","external":false,"rpm":60,"rpd":5000,"tpm":200000,"tpd":2000000,"monthly":10000000,"maxOutput":4096,"concurrency":4}. Daily and monthly windows roll over 24 hours and 30 days. A zero limit blocks that resource.

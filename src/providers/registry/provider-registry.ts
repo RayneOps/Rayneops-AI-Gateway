@@ -1,8 +1,4 @@
-import type {
-  ProviderAdapter,
-  ProviderRegistry,
-  ModelResolutionResult,
-} from "../interfaces/types.js";
+import type { ProviderAdapter, ProviderRegistry, ModelResolutionResult } from "../interfaces/types.js";
 import type { ModelView } from "../../services/models.js";
 
 /**
@@ -33,7 +29,7 @@ export class ProviderRegistryImpl implements ProviderRegistry {
     this.modelMap.clear();
     for (const model of models) {
       const adapter = this.adapters.get(model.provider);
-      if (adapter && adapter.isConfigured()) {
+      if (model.enabled && adapter && adapter.isConfigured()) {
         this.modelMap.set(model.alias, { model, adapter });
       }
     }
@@ -55,10 +51,7 @@ export function getProviderRegistry(): ProviderRegistryImpl {
   return registryInstance;
 }
 
-export function initializeProviders(
-  registry: ProviderRegistryImpl,
-  models: ModelView[],
-): void {
+export function initializeProviders(registry: ProviderRegistryImpl, models: ModelView[]): void {
   registry.setModelMap(models);
 }
 

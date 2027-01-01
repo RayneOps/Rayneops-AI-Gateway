@@ -21,10 +21,7 @@ export interface UsageEventInput {
  * Insert a usage event record.
  * Called after each provider request completes (success or error).
  */
-export async function insertUsageEvent(
-  db: DbHandle,
-  input: UsageEventInput,
-): Promise<void> {
+export async function insertUsageEvent(db: DbHandle, input: UsageEventInput): Promise<void> {
   await db.insert(usageEvents).values({
     requestId: input.requestId,
     applicationId: input.applicationId,
@@ -49,20 +46,22 @@ export async function getUsageEvents(
   db: DbHandle,
   applicationId: string,
   options?: { limit?: number; offset?: number; since?: Date; until?: Date },
-): Promise<Array<{
-  id: string;
-  requestId: string;
-  provider: string | null;
-  modelAlias: string | null;
-  status: string;
-  errorCategory: string | null;
-  latencyMs: number | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  totalTokens: number | null;
-  providerRequestId: string | null;
-  occurredAt: Date;
-}>> {
+): Promise<
+  Array<{
+    id: string;
+    requestId: string;
+    provider: string | null;
+    modelAlias: string | null;
+    status: string;
+    errorCategory: string | null;
+    latencyMs: number | null;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    totalTokens: number | null;
+    providerRequestId: string | null;
+    occurredAt: Date;
+  }>
+> {
   const { and, eq, gte, lte, desc } = await import("drizzle-orm");
   const conditions = [eq(usageEvents.applicationId, applicationId)];
 
@@ -100,13 +99,27 @@ export async function getUsageStats(
   const rows = await db
     .select({
       total: count(),
-      success: sum(sql`case when ${usageEvents.status} = 'success' and ${usageEvents.applicationId} = ${applicationId} then 1 else 0 end`),
-      error: sum(sql`case when ${usageEvents.status} = 'error' and ${usageEvents.applicationId} = ${applicationId} then 1 else 0 end`),
-      rejected: sum(sql`case when ${usageEvents.status} = 'rejected' and ${usageEvents.applicationId} = ${applicationId} then 1 else 0 end`),
-      inputTokens: sum(sql`case when ${usageEvents.occurredAt} >= ${since} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.inputTokens} else 0 end`),
-      outputTokens: sum(sql`case when ${usageEvents.occurredAt} >= ${since} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.outputTokens} else 0 end`),
-      totalTokens: sum(sql`case when ${usageEvents.occurredAt} >= ${since} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.totalTokens} else 0 end`),
-      avgLatency: avg(sql`case when ${usageEvents.occurredAt} >= ${since} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.latencyMs} end`),
+      success: sum(
+        sql`case when ${usageEvents.status} = 'success' and ${usageEvents.applicationId} = ${applicationId} then 1 else 0 end`,
+      ),
+      error: sum(
+        sql`case when ${usageEvents.status} = 'error' and ${usageEvents.applicationId} = ${applicationId} then 1 else 0 end`,
+      ),
+      rejected: sum(
+        sql`case when ${usageEvents.status} = 'rejected' and ${usageEvents.applicationId} = ${applicationId} then 1 else 0 end`,
+      ),
+      inputTokens: sum(
+        sql`case when ${usageEvents.occurredAt} >= ${since.toISOString()} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.inputTokens} else 0 end`,
+      ),
+      outputTokens: sum(
+        sql`case when ${usageEvents.occurredAt} >= ${since.toISOString()} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.outputTokens} else 0 end`,
+      ),
+      totalTokens: sum(
+        sql`case when ${usageEvents.occurredAt} >= ${since.toISOString()} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.totalTokens} else 0 end`,
+      ),
+      avgLatency: avg(
+        sql`case when ${usageEvents.occurredAt} >= ${since.toISOString()} and ${usageEvents.applicationId} = ${applicationId} then ${usageEvents.latencyMs} end`,
+      ),
     })
     .from(usageEvents)
     .where(and(gte(usageEvents.occurredAt, since), eq(usageEvents.applicationId, applicationId)));

@@ -3,7 +3,8 @@ import { GatewayError, ErrorType } from "../../lib/errors.js";
 export interface ProviderErrorInfo {
   code: string;
   message: string;
-  category: "auth" | "rate_limit" | "invalid_request" | "server_error" | "timeout" | "unavailable" | "unknown";
+  category:
+    "auth" | "rate_limit" | "invalid_request" | "server_error" | "timeout" | "unavailable" | "unknown";
   retryable: boolean;
   providerRequestId?: string;
   statusCode?: number;
@@ -15,6 +16,7 @@ export interface ProviderErrorInfo {
  */
 export class ProviderError extends GatewayError {
   public readonly category: ProviderErrorInfo["category"];
+  retryAfterMs = 0;
   public readonly retryable: boolean;
   public readonly providerRequestId?: string;
   public override readonly statusCode: number;
@@ -172,7 +174,11 @@ function extractErrorMessage(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
   const obj = body as Record<string, unknown>;
   if (typeof obj.error === "string") return obj.error;
-  if (obj.error && typeof obj.error === "object" && typeof (obj.error as Record<string, unknown>).message === "string") {
+  if (
+    obj.error &&
+    typeof obj.error === "object" &&
+    typeof (obj.error as Record<string, unknown>).message === "string"
+  ) {
     return (obj.error as Record<string, unknown>).message as string;
   }
   if (typeof obj.message === "string") return obj.message;

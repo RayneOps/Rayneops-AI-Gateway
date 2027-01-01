@@ -1,6 +1,4 @@
-import {
-  BaseProviderAdapter,
-} from "../interfaces/base-adapter.js";
+import { BaseProviderAdapter } from "../interfaces/base-adapter.js";
 import type {
   ProviderCapabilities,
   ChatCompletionRequest,
@@ -18,6 +16,7 @@ interface GeminiChatRequest {
     parts: Array<{ text: string }>;
   };
   generationConfig?: {
+    responseMimeType?: string;
     temperature?: number;
     topP?: number;
     maxOutputTokens?: number;
@@ -73,15 +72,7 @@ export class GeminiAdapter extends BaseProviderAdapter {
     audio: false,
     functionCalling: false,
   };
-  readonly supportedModels: string[] = [
-    "gemini-1.5-pro",
-    "gemini-1.5-pro-latest",
-    "gemini-1.5-flash",
-    "gemini-1.5-flash-latest",
-    "gemini-1.5-flash-8b",
-    "gemini-1.0-pro",
-    "gemini-1.0-pro-latest",
-  ];
+  readonly supportedModels: string[] = [];
 
   protected readonly defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta";
   protected readonly defaultTimeoutMs = 120000;
@@ -93,10 +84,11 @@ export class GeminiAdapter extends BaseProviderAdapter {
     }
 
     const geminiRequest = this.transformRequest(request);
-    const url = `${this.getBaseUrl()}/models/${request.model}:generateContent?key=${this.config!.apiKey}`;
+    const url = `${this.getBaseUrl()}/models/${request.model}:generateContent`;
 
-    const { data } = await this.fetchWithRetry<GeminiChatResponse>(url, {
+    const { data } = await this.fetchJson<GeminiChatResponse>(url, {
       method: "POST",
+      signal: request.signal,
       body: JSON.stringify(geminiRequest),
     });
 
@@ -109,10 +101,11 @@ export class GeminiAdapter extends BaseProviderAdapter {
     }
 
     const geminiRequest = this.transformRequest(request);
-    const url = `${this.getBaseUrl()}/models/${request.model}:streamGenerateContent?key=${this.config!.apiKey}`;
+    const url = `${this.getBaseUrl()}/models/${request.model}:streamGenerateContent?alt=sse`;
 
     const response = await this.fetchStream(url, {
       method: "POST",
+      signal: request.signal,
       body: JSON.stringify(geminiRequest),
     });
 
@@ -135,26 +128,28 @@ export class GeminiAdapter extends BaseProviderAdapter {
 
         for (const line of lines) {
           const trimmed = line.trim();
-          if (!trimmed) continue;
+          if (!trimmed.startsWith("data:")) continue;
 
           try {
-            const chunk = JSON.parse(trimmed) as GeminiStreamChunk;
+            const chunk = JSON.parse(trimmed.slice(5)) as GeminiStreamChunk;
             yield this.transformStreamChunk(chunk, request.model);
           } catch {
-            // Ignore parse errors in streaming
+            throw new Error("Invalid SSE");
           }
         }
       }
     } finally {
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }
 
   protected async performHealthCheck(): Promise<boolean> {
-    const url = `${this.getBaseUrl()}/models?key=${this.config!.apiKey}`;
+    const url = `${this.getBaseUrl()}/models`;
     const response = await fetch(url, {
       method: "GET",
-      headers: { "Content-Type": "application/json" },
+      redirect: "error",
+      headers: this.getHeaders(),
       signal: AbortSignal.timeout(10000),
     });
     return response.ok;
@@ -163,6 +158,7 @@ export class GeminiAdapter extends BaseProviderAdapter {
   protected override getHeaders(): Record<string, string> {
     return {
       "Content-Type": "application/json",
+      "x-goog-api-key": this.config!.apiKey,
       "User-Agent": "RayneOps-AI-Gateway/1.0",
     };
   }
@@ -177,6 +173,7 @@ export class GeminiAdapter extends BaseProviderAdapter {
       contents,
       systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
       generationConfig: {
+        responseMimeType: request.json ? "application/json" : undefined,
         temperature: request.temperature ?? 0.7,
         topP: request.topP ?? 1.0,
         maxOutputTokens: request.maxTokens,
@@ -185,9 +182,15 @@ export class GeminiAdapter extends BaseProviderAdapter {
     };
   }
 
-  private extractSystemPrompt(request: ChatCompletionRequest): { systemPrompt: string | undefined; messages: ChatCompletionRequest["messages"] } {
+  private extractSystemPrompt(request: ChatCompletionRequest): {
+    systemPrompt: string | undefined;
+    messages: ChatCompletionRequest["messages"];
+  } {
     const systemMessages = request.messages.filter((msg) => msg.role === "system");
-    const systemPrompt = systemMessages.map((msg) => (typeof msg.content === "string" ? msg.content : "")).join("\n").trim();
+    const systemPrompt = systemMessages
+      .map((msg) => (typeof msg.content === "string" ? msg.content : ""))
+      .join("\n")
+      .trim();
     const messages = request.messages.filter((msg) => msg.role !== "system");
     return { systemPrompt: systemPrompt || undefined, messages };
   }
@@ -213,7 +216,7 @@ export class GeminiAdapter extends BaseProviderAdapter {
             const mimeType = header.split(";")[0]?.slice(5) ?? "";
             return { inlineData: { mimeType, data } };
           }
-          return { text: `[Image: ${url}]` };
+          throw new Error("Invalid inline image");
         }
         return { text: "" };
       });
@@ -253,6 +256,13 @@ export class GeminiAdapter extends BaseProviderAdapter {
       object: "chat.completion.chunk",
       created: Math.floor(Date.now() / 1000),
       model,
+      usage: chunk.usageMetadata
+        ? {
+            promptTokens: chunk.usageMetadata.promptTokenCount,
+            completionTokens: chunk.usageMetadata.candidatesTokenCount,
+            totalTokens: chunk.usageMetadata.totalTokenCount,
+          }
+        : undefined,
       choices: chunk.candidates.map((c) => ({
         index: c.index,
         delta: {

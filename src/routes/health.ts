@@ -15,6 +15,14 @@ export interface HealthDeps {
  * 200 = all dependencies up. 503 = at least one dependency down.
  */
 export async function registerHealthRoutes(app: FastifyInstance, deps: HealthDeps): Promise<void> {
+  app.route({
+    method: "GET",
+    url: "/ready",
+    handler: async (_, reply) => {
+      const ready = await deps.checkDatabase();
+      return reply.code(ready ? 200 : 503).send({ ready });
+    },
+  });
   app.get("/health", async (_request, reply) => {
     const databaseUp = await deps.checkDatabase();
     const status = databaseUp ? "ok" : "degraded";

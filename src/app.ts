@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import Fastify, { type FastifyInstance, type FastifyError } from "fastify";
 import helmet from "@fastify/helmet";
 import cors from "@fastify/cors";
@@ -50,7 +51,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
     // Hard limit on how long a request may take before the socket is closed.
     requestTimeout: 30_000,
-    connectionTimeout: 10_000,
+    connectionTimeout: 310_000,
+
     keepAliveTimeout: 5_000,
   });
 
@@ -65,6 +67,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'none'"],
+        connectSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        upgradeInsecureRequests: config.NODE_ENV === "production" ? [] : null,
         frameAncestors: ["'none'"],
       },
     },
@@ -133,7 +139,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
 
     // Anything else is an internal error. Log the detail server-side only.
-    request.log.error({ err: error }, "unhandled error");
+    request.log.error({ errorName: error.name }, "unhandled error");
     return reply
       .code(500)
       .send(toErrorEnvelope("internal_error", "internal_error", "An internal error occurred.", request.id));
@@ -154,6 +160,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     // Cookie parsing for admin sessions. Cookies are never signed or trusted for authorization by themselves:
     // the session token is looked up in the database on every request.
     await app.register(cookie);
+    app.addHook("onRequest", async (req, res) => {
+      if (req.url.startsWith("/admin")) res.header("Cache-Control", "no-store");
+    });
+    for (const [url, file, type] of [
+      ["/admin", "index.html", "text/html"],
+      ["/admin/ui.js", "ui.js", "text/javascript"],
+      ["/admin/ui.css", "ui.css", "text/css"],
+    ] as const) {
+      app.get(url, async (_, reply) =>
+        reply.type(type + "; charset=utf-8").send(await readFile("src/admin/" + file)),
+      );
+    }
 
     // Rate limiting is opt-in per route (global: false), so it cannot accidentally throttle /health.
     await app.register(rateLimit, { global: false });

@@ -66,6 +66,7 @@ const envSchema = z.object({
   GEMINI_BASE_URL: z.string().url().optional(),
 
   // Provider request timeout (ms)
+  AUTHORIZED_FREE_MODELS: z.string().default(""),
   PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(120000),
   // Provider max retries for transient errors
   PROVIDER_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),

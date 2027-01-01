@@ -1,0 +1,145 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  font: 15px/1.5 system-ui;
+  color: #14161a;
+  background: #f6f7fa;
+}
+header {
+  background: #101114;
+  color: white;
+  min-height: 100vh;
+  padding: 28px 18px;
+}
+strong {
+  font-size: 19px;
+  letter-spacing: -0.6px;
+}
+nav {
+  display: grid;
+  gap: 4px;
+  margin-top: 36px;
+}
+main {
+  padding: 3vw;
+  max-width: 1400px;
+}
+h1 {
+  letter-spacing: -1px;
+  font-size: 32px;
+  margin-top: 0;
+}
+h2 {
+  font-size: 18px;
+}
+article,
+form,
+pre,
+.scroll {
+  padding: 18px;
+  background: white;
+  border: 1px solid #dfe3eb;
+  border-radius: 10px;
+  margin-bottom: 18px;
+  overflow: auto;
+}
+form,
+.cards {
+  display: flex;
+  gap: 14px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+article {
+  flex: 1;
+  min-width: 135px;
+}
+b {
+  display: block;
+  font-size: 26px;
+}
+label {
+  display: grid;
+  gap: 5px;
+  font-weight: 500;
+  max-width: 100%;
+}
+input,
+button,
+select,
+textarea {
+  font: inherit;
+  border: 1px solid #ccd1dc;
+  background: white;
+  padding: 9px 12px;
+  border-radius: 6px;
+  max-width: 100%;
+}
+textarea {
+  width: 440px;
+  height: 112px;
+  font: 14px/1.5 monospace;
+}
+button {
+  cursor: pointer;
+  color: white;
+  background: #185be2;
+  border: 0;
+  font-weight: 550;
+}
+nav button {
+  background: transparent;
+  text-align: left;
+  color: #dee1eb;
+}
+nav button[aria-current="true"],
+button:hover {
+  background: #174fc0;
+  color: white;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+}
+td,
+th {
+  border-bottom: 1px solid #eee;
+  padding: 10px;
+  white-space: nowrap;
+}
+th {
+  color: #596477;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#notice {
+  color: #164ab1;
+}
+@media (max-width: 760px) {
+  body {
+    display: block;
+  }
+  header {
+    min-height: auto;
+    padding: 14px;
+  }
+  nav {
+    display: flex;
+    overflow: auto;
+    margin-top: 10px;
+  }
+  nav button {
+    white-space: nowrap;
+  }
+  main {
+    padding: 16px;
+  }
+}

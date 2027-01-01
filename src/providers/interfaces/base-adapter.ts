@@ -98,104 +98,35 @@ export abstract class BaseProviderAdapter implements ProviderAdapter {
     return this.config?.timeoutMs || this.defaultTimeoutMs;
   }
 
-  protected getMaxRetries(): number {
-    return this.config?.maxRetries || this.defaultMaxRetries;
+  protected async fetchJson<T>(url: string, options: RequestInit) {
+    const response = await this.fetchStream(url, options);
+    return { data: (await response.json()) as T, response };
   }
-
-  protected async fetchWithRetry<T>(
-    url: string,
-    options: RequestInit,
-    attempt = 0,
-  ): Promise<{ data: T; response: Response }> {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.getTimeout());
-
+  protected async fetchStream(url: string, options: RequestInit) {
+    const timeout = AbortSignal.timeout(this.getTimeout());
+    const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+    let response: Response;
     try {
-      const response = await fetch(url, {
-        ...options,
-        signal: controller.signal,
-        headers: {
-          ...this.getHeaders(),
-          ...options.headers,
-        },
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw ProviderError.fromResponse(this.providerId, response.status, body, response.headers.get("x-request-id") || undefined);
-      }
-
-      const data = await response.json() as T;
-      return { data, response };
-    } catch (error) {
-      clearTimeout(timeoutId);
-
-      if (error instanceof ProviderError) {
-        if (error.retryable && attempt < this.getMaxRetries()) {
-          await this.delay(this.calculateBackoff(attempt));
-          return this.fetchWithRetry<T>(url, options, attempt + 1);
-        }
-        throw error;
-      }
-
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw ProviderError.timeout();
-      }
-
-      throw ProviderError.unavailable(this.providerId);
+      response = await fetch(url, { ...options, redirect: "error", signal, headers: this.getHeaders() });
+    } catch {
+      throw signal.aborted ? ProviderError.timeout() : ProviderError.unavailable(this.providerId);
     }
-  }
-
-  protected async fetchStream(
-    url: string,
-    options: RequestInit,
-  ): Promise<Response> {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.getTimeout());
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        signal: controller.signal,
-        headers: {
-          ...this.getHeaders(),
-          ...options.headers,
-        },
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw ProviderError.fromResponse(this.providerId, response.status, body, response.headers.get("x-request-id") || undefined);
-      }
-
-      return response;
-    } catch (error) {
-      clearTimeout(timeoutId);
-
-      if (error instanceof ProviderError) {
-        throw error;
-      }
-
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw ProviderError.timeout();
-      }
-
-      throw ProviderError.unavailable(this.providerId);
+    if (!response.ok) {
+      await response.body?.cancel();
+      const error = ProviderError.fromResponse(
+        this.providerId,
+        response.status,
+        null,
+        response.headers.get("x-request-id") ?? undefined,
+      );
+      const after = response.headers.get("retry-after");
+      if (after)
+        error.retryAfterMs = Math.max(
+          0,
+          (Number.isFinite(Number(after)) ? Number(after) * 1000 : Date.parse(after) - Date.now()) || 0,
+        );
+      throw error;
     }
-  }
-
-  private delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  private calculateBackoff(attempt: number): number {
-    const base = 1000;
-    const max = 30000;
-    const jitter = Math.random() * 1000;
-    return Math.min(base * Math.pow(2, attempt) + jitter, max);
+    return response;
   }
 }

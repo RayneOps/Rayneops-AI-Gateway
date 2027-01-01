@@ -4,11 +4,13 @@ A private, multi-provider AI API Gateway for RayneOps. Internal RayneOps applica
 
 > **Important:** The Gateway does not create provider (NVIDIA, OpenRouter or Gemini) credentials and does not grant free model access. Provider secrets stay on the server and never reach client apps or browsers.
 
-**Status: Phase 2 implemented and tested locally.** Applications, client API keys, owner administration, the model registry, permissions and the audit trail exist. Provider calls (Phase 3) and usage logging (Phase 4) are not built yet. See [docs/PHASE_2.md](docs/PHASE_2.md).
+**V1 development build.** [Start here](START_HERE.md) for the mock workflow, [status](docs/CAPABILITIES.md), [verification](docs/TESTING.md) and [deployment](docs/DEPLOYMENT.md). Set CORS_ALLOWED_ORIGINS=http://127.0.0.1:3000 to sign in at /admin locally.
 
 ---
 
 ## Documentation
+
+See the [owner handoff and change inventory](docs/HANDOFF.md).
 
 | Document                                       | What it covers                                                      |
 | ---------------------------------------------- | ------------------------------------------------------------------- |
@@ -35,23 +37,23 @@ All commands run from the project folder.
 
 ```powershell
 # 1. Install dependencies
-npm install
+npm ci
 
 # 2. Create your local environment file (never commit it)
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 #    Replace every CHANGE_ME_* value in .env with your own local value.
 #    Generate a database password:  node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 #    Generate CLIENT_KEY_PEPPER:    node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
 # 3. Start the local PostgreSQL container (Docker Desktop must be running)
 #    Exposed on host port 5433, because other local projects use 5432.
-docker compose up -d
+docker compose up -d --wait postgres
 
 # 4. Apply database migrations (owner role)
 npm run db:migrate
 
 # 5. Create the owner account (once). You will be asked for a password. Input is hidden.
-npm run admin:create-owner -- --email <your-email@example.com>
+npm run admin:create-owner -- --email owner@example.com
 
 # 6. Run the gateway
 npm run dev
@@ -205,7 +207,7 @@ src/
     schemas.ts              Strict request body schemas
   db/
     schema.ts               Drizzle table definitions
-    migrations/             0000 baseline, 0001 Phase 2 tables, 0002 audit immutability
+    migrations/             0000 baseline, 0001 Phase 2 tables, 0002 audit immutability, 0003 inference
     client.ts, migrate.ts   Connection pool and migration runner
 tests/
   unit/                     Pure logic (no database)

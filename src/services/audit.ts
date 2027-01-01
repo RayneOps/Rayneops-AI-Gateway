@@ -15,6 +15,7 @@ import type { Actor, DbHandle } from "./types.js";
  */
 
 export const AUDIT_ACTIONS = [
+  "policy.updated",
   "application.created",
   "application.updated",
   "application.enabled",

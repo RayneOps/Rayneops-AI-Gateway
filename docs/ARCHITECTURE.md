@@ -1,6 +1,6 @@
 # Architecture
 
-Audience: the founder and future maintainers. This document explains _why_ the Gateway is shaped the way it is. For how to run it, see the README. For the security controls in detail, see [SECURITY.md](SECURITY.md).
+Fastify serves both authentication domains in one process. The application key determines tenant identity. PostgreSQL owns permissions, configuration and usage. The owner session cookie is scoped to /admin.
 
 ## 1. Shape of the system
 
@@ -19,9 +19,9 @@ Internal RayneOps app                          Owner (browser or script)
 │ Services     applications · client keys · owner auth · models        │
 │              permissions · audit                                     │
 │ Health       GET /health (coarse status)                             │
-│ Routing      (Phase 3/4) alias → verified provider model             │
-│ Adapters     (Phase 3) provider adapters behind one interface        │
-│ Usage        (Phase 4) one row per request, no raw content           │
+│ Routing                  alias → approved provider model             │
+│ Adapters               provider adapters behind one interface        │
+│ Usage                  one row per request, no raw content           │
 └───────┬──────────────────────────────────────────────┬──────────────┘
         │ provider secret (server-side only)           │ least-privilege DB role
         ▼                                              ▼
@@ -40,7 +40,7 @@ Internal RayneOps app                          Owner (browser or script)
    3. Compare the HMAC of the secret with the stored hash in constant time. Wrong secret fails with the same error as unknown.
    4. Only after the secret is proven: check revoked, then expired, then application disabled.
 4. Attach `request.gateway` (application and key identifiers only). Route handlers take the application from here, never from input.
-5. Route logic. Today: `/v1/me` and `/v1/models`. Phase 3 adds chat completions.
+5. Route logic. See the inference lifecycle in START_HERE.md.
 
 ### 2.2 Owner request (`/admin/api/v1`)
 
@@ -89,23 +89,23 @@ Internal RayneOps app                          Owner (browser or script)
 | ----------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
 | Internal app → Gateway (`/v1`)      | Untrusted until the key is proven      | Bearer key, constant-time hash, status checks, payload validation, size limit  |
 | Owner → admin API (`/admin/api/v1`) | Untrusted until the session is proven  | HttpOnly cookie, idle and absolute expiry, CSRF on writes, origin check, audit |
-| Gateway → provider (Phase 3)        | Outbound only                          | Host fixed in adapter code; no client-supplied URLs                            |
+| Gateway → provider                  | Outbound only                          | Host fixed in adapter code; no client-supplied URLs                            |
 | Gateway → database                  | Least privilege                        | `rayneops_app`: data read/write, no DDL; audit table insert/select only        |
 | Operator → secrets                  | Local `.env` now; secret manager later | Git-ignored; never in chat, documents or logs                                  |
 
-## 5. Data model (after Phase 2)
+## 5. Data model
 
-| Table                           | Purpose                                     | Key constraints                                                                                                 |
-| ------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `app_meta`                      | Phase 1 baseline                            | Unchanged                                                                                                       |
-| `admin_users`                   | The single owner account                    | Unique email; role limited to `owner`; failure count ≥ 0                                                        |
-| `admin_sessions`                | Server-side sessions (hashes only)          | Unique token hash; expiry; revocation timestamp; cascade-restricted to user                                     |
-| `applications`                  | Registered internal applications            | Unique slug with format CHECK; status limited to `active` / `disabled`                                          |
-| `client_api_keys`               | Keys issued to applications (hash only)     | Unique public ID with hex-format CHECK; status limited; "revoked" ⇔ `revoked_at` set                            |
-| `models`                        | Model registry: alias → provider model ID   | Unique alias (format CHECK); unique provider + provider model ID; provider limited to the three supported names |
-| `application_model_permissions` | Which application may use which model       | Composite primary key; cascades on delete                                                                       |
-| `usage_events`                  | Request usage ledger (written from Phase 4) | Status limited; non-negative latency and token counts; tokens nullable                                          |
-| `audit_events`                  | Append-only audit trail                     | Trigger blocks UPDATE, DELETE and TRUNCATE; app role has insert and select only                                 |
+| Table                           | Purpose                                   | Key constraints                                                                                                 |
+| ------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `app_meta`                      | Control settings                          | Unchanged                                                                                                       |
+| `admin_users`                   | The single owner account                  | Unique email; role limited to `owner`; failure count ≥ 0                                                        |
+| `admin_sessions`                | Server-side sessions (hashes only)        | Unique token hash; expiry; revocation timestamp; cascade-restricted to user                                     |
+| `applications`                  | Registered internal applications          | Unique slug with format CHECK; status limited to `active` / `disabled`                                          |
+| `client_api_keys`               | Keys issued to applications (hash only)   | Unique public ID with hex-format CHECK; status limited; "revoked" ⇔ `revoked_at` set                            |
+| `models`                        | Model registry: alias → provider model ID | Unique alias (format CHECK); unique provider + provider model ID; provider limited to the three supported names |
+| `application_model_permissions` | Which application may use which model     | Composite primary key; cascades on delete                                                                       |
+| `usage_events`                  | Request usage ledger                      | Status limited; non-negative latency and token counts; tokens nullable                                          |
+| `audit_events`                  | Append-only audit trail                   | Trigger blocks UPDATE, DELETE and TRUNCATE; app role has insert and select only                                 |
 
 Migrations:
 
@@ -138,28 +138,10 @@ Known gap: `client_api_keys.rotated_to_key_id` has no foreign key. A key referen
 | Audit tampering                         | Trigger (all roles); app role grants restricted                                                                               | In place, tested (including owner role) |
 | Secrets in audit metadata               | Guard throws on secret-like keys; string length limit                                                                         | In place, tested                        |
 | Schema tampering by the app             | Separate owner and application DB roles; app role has no DDL                                                                  | In place, tested                        |
-| Provider credential exposure            | Server-side only                                                                                                              | Phase 3                                 |
-| SSRF via model input                    | Upstream URL fixed in adapter code                                                                                            | Phase 3                                 |
+| Provider credential exposure            | Server-side only                                                                                                              | V1                                      |
+| SSRF via model input                    | Upstream URL fixed in adapter code                                                                                            | V1                                      |
 | Prompt injection / model-generated code | Gateway never executes model output                                                                                           | By design                               |
 
-## 7. Known limitations after Phase 2
+## Inference extension
 
-- No provider calls yet. Model aliases can be registered and permissioned, but no request is routed. This is deliberate (Phase 3).
-- No usage rows are written yet. Activity and usage endpoints return zeros until Phase 4.
-- No HTTPS termination in local development. HTTPS is mandatory before any deployment.
-- Rate limiting and lockout state are per process and per database row respectively. Rate-limit counters reset on restart. A shared limiter is needed for multiple instances.
-- One owner account, no MFA. A founder decision for Phase 5.
-- Owner password recovery needs local access (CLI or direct database operator action).
-- Development-only dependency advisory: `npm audit` reports four moderate findings in `esbuild`, pulled in by `drizzle-kit`. The production dependency set has none (`npm audit --omit=dev`). The fix is a breaking downgrade of `drizzle-kit`, deferred to the next dependency review.
-
-## 8. Data retention (planned)
-
-| Data                        | Retention             | Reason                                          | Enforced from                                           |
-| --------------------------- | --------------------- | ----------------------------------------------- | ------------------------------------------------------- |
-| Request/usage events        | 90 days, configurable | Operational analysis and billing reconciliation | Phase 4                                                 |
-| Audit events                | 1 year, configurable  | Security investigations                         | Phase 6 (deletion job; the table itself is append-only) |
-| Expired or revoked sessions | 30 days after expiry  | Investigation window, then removal              | Phase 6                                                 |
-| Health snapshots            | 30 days               | Trend review                                    | Phase 4                                                 |
-| Prompts and responses       | Not stored by default | Privacy and data minimisation                   | Phase 3 policy                                          |
-
-Deleting audit rows is not possible through the application or the owner role. The retention job will need a deliberate, documented procedure (for example, dropping and recreating partitions under change control). That decision is deferred to Phase 6.
+Migration 0003 adds application policy and reservation fields. Startup registers adapters before loading aliases. Inference re-reads authorized models so changing grants or enabled state takes effect on subsequent requests. The application lock serializes reservation checks only. Network calls happen after commit. Pending attempts count immediately. Missing usage retains the input byte estimate plus output ceiling. A crashed reservation stops counting as active after six minutes but retains its token debit for the usage window. Inspect pending rows before manual reconciliation. Cooldowns are in-process. See CAPABILITIES.md for current limits. Earlier phase references above describe the initial design.

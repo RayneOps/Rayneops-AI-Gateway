@@ -1,6 +1,4 @@
-import {
-  BaseProviderAdapter,
-} from "../interfaces/base-adapter.js";
+import { BaseProviderAdapter } from "../interfaces/base-adapter.js";
 import type {
   ProviderCapabilities,
   ChatCompletionRequest,
@@ -13,7 +11,11 @@ interface OpenRouterChatRequest {
   model: string;
   messages: Array<{
     role: "system" | "user" | "assistant" | "tool";
-    content: string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: string } }>;
+    content:
+      | string
+      | Array<
+          { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: string } }
+        >;
     name?: string;
     tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>;
     tool_call_id?: string;
@@ -42,6 +44,7 @@ interface OpenRouterChatResponse {
   usage?: {
     prompt_tokens: number;
     completion_tokens: number;
+    cost?: number;
     total_tokens: number;
   };
 }
@@ -56,7 +59,12 @@ interface OpenRouterStreamChunk {
     delta: {
       role?: "assistant";
       content?: string;
-      tool_calls?: Array<{ index: number; id?: string; type: "function"; function: { name?: string; arguments?: string } }>;
+      tool_calls?: Array<{
+        index: number;
+        id?: string;
+        type: "function";
+        function: { name?: string; arguments?: string };
+      }>;
     };
     finish_reason: "stop" | "length" | "tool_calls" | "content_filter" | "error" | null;
   }>;
@@ -72,29 +80,9 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
     conversationHistory: true,
     vision: true,
     audio: false,
-    functionCalling: true,
+    functionCalling: false,
   };
-  readonly supportedModels: string[] = [
-    "openrouter/auto",
-    "anthropic/claude-3.5-sonnet",
-    "anthropic/claude-3.5-haiku",
-    "anthropic/claude-3-opus",
-    "anthropic/claude-3-sonnet",
-    "anthropic/claude-3-haiku",
-    "google/gemini-pro-1.5",
-    "google/gemini-flash-1.5",
-    "meta-llama/llama-3.1-405b-instruct",
-    "meta-llama/llama-3.1-70b-instruct",
-    "meta-llama/llama-3.1-8b-instruct",
-    "mistralai/mistral-large",
-    "mistralai/mistral-nemo",
-    "openai/gpt-4o",
-    "openai/gpt-4o-mini",
-    "openai/gpt-4-turbo",
-    "openai/gpt-3.5-turbo",
-    "cohere/command-r-plus",
-    "cohere/command-r",
-  ];
+  readonly supportedModels: string[] = [];
 
   protected readonly defaultBaseUrl = "https://openrouter.ai/api/v1";
   protected readonly defaultTimeoutMs = 120000;
@@ -108,8 +96,9 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
     const openRouterRequest = this.transformRequest(request);
     const url = `${this.getBaseUrl()}/chat/completions`;
 
-    const { data, response } = await this.fetchWithRetry<OpenRouterChatResponse>(url, {
+    const { data, response } = await this.fetchJson<OpenRouterChatResponse>(url, {
       method: "POST",
+      signal: request.signal,
       body: JSON.stringify(openRouterRequest),
     });
 
@@ -126,6 +115,7 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
 
     const response = await this.fetchStream(url, {
       method: "POST",
+      signal: request.signal,
       body: JSON.stringify(openRouterRequest),
     });
 
@@ -155,11 +145,12 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
             const chunk = JSON.parse(trimmed.slice(6)) as OpenRouterStreamChunk;
             yield this.transformStreamChunk(chunk);
           } catch {
-            // Ignore parse errors in streaming
+            throw new Error("Invalid SSE");
           }
         }
       }
     } finally {
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }
@@ -168,6 +159,7 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
     const url = `${this.getBaseUrl()}/models`;
     const response = await fetch(url, {
       method: "GET",
+      redirect: "error",
       headers: this.getHeaders(),
       signal: AbortSignal.timeout(10000),
     });
@@ -179,6 +171,8 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
 
     return {
       model: request.model,
+      ...(request.json ? { response_format: { type: "json_object" } } : {}),
+      ...{ provider: { allow_fallbacks: false, max_price: { prompt: 0, completion: 0 } } },
       messages,
       temperature: request.temperature ?? 0.7,
       top_p: request.topP ?? 1.0,
@@ -199,7 +193,10 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
         if (part.type === "text") {
           return { type: "text", text: part.text || "" };
         }
-        return { type: "image_url", image_url: { url: part.imageUrl?.url || "", detail: part.imageUrl?.detail } };
+        return {
+          type: "image_url",
+          image_url: { url: part.imageUrl?.url || "", detail: part.imageUrl?.detail },
+        };
       }),
       name: msg.name,
       tool_calls: msg.toolCalls,
@@ -207,7 +204,10 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
     };
   }
 
-  private transformResponse(data: OpenRouterChatResponse, providerRequestId?: string): ChatCompletionResponse {
+  private transformResponse(
+    data: OpenRouterChatResponse,
+    providerRequestId?: string,
+  ): ChatCompletionResponse {
     return {
       id: data.id,
       object: "chat.completion",
@@ -224,6 +224,7 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
       })),
       usage: data.usage
         ? {
+            cost: data.usage.cost,
             promptTokens: data.usage.prompt_tokens,
             completionTokens: data.usage.completion_tokens,
             totalTokens: data.usage.total_tokens,
@@ -239,6 +240,7 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
       object: "chat.completion.chunk",
       created: chunk.created,
       model: chunk.model,
+      usage: readUsage(chunk),
       choices: chunk.choices.map((choice) => ({
         index: choice.index,
         delta: {
@@ -254,4 +256,19 @@ export class OpenRouterAdapter extends BaseProviderAdapter {
       })),
     };
   }
+}
+function readUsage(chunk: unknown) {
+  const u = (
+    chunk as {
+      usage?: { cost?: number; prompt_tokens: number; completion_tokens: number; total_tokens: number };
+    }
+  ).usage;
+  return u
+    ? {
+        cost: u.cost,
+        promptTokens: u.prompt_tokens,
+        completionTokens: u.completion_tokens,
+        totalTokens: u.total_tokens,
+      }
+    : undefined;
 }

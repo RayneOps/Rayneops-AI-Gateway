@@ -104,44 +104,64 @@ export const updateModelBody = z
 
 export const emptyBody = z.object({}).strict();
 
-// Chat completion request (OpenAI-compatible)
-const chatMessageContent = z.union([
-  z.string(),
-  z.array(
-    z.object({
-      type: z.enum(["text", "image_url"]),
-      text: z.string().optional(),
-      image_url: z.object({ url: z.string().url(), detail: z.enum(["low", "high", "auto"]).optional() }).optional(),
-    }),
-  ),
+const text = z.string().min(1).max(100000);
+const image = z.strictObject({
+  url: z.string().regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+});
+const part = z.union([
+  z.strictObject({ type: z.literal("text"), text }),
+  z
+    .strictObject({ type: z.literal("image_url"), image_url: image })
+    .transform((p) => ({ type: p.type, imageUrl: p.image_url })),
+  z.strictObject({ type: z.literal("image_url"), imageUrl: image }),
 ]);
-
-const chatMessage = z
-  .object({
-    role: z.enum(["system", "user", "assistant", "tool"]),
-    content: chatMessageContent,
-    name: z.string().max(64).optional(),
-    tool_calls: z
-      .array(
-        z.object({
-          id: z.string(),
-          type: z.literal("function"),
-          function: z.object({ name: z.string(), arguments: z.string() }),
-        }),
-      )
-      .optional(),
-    tool_call_id: z.string().optional(),
-  })
-  .strict();
-
+const max = z.int().min(1).max(100000),
+  top = z.number().min(0).max(1),
+  format = z.strictObject({ type: z.literal("json_object") });
 export const chatCompletionBody = z
-  .object({
-    model: z.string().min(1).max(128),
-    messages: z.array(chatMessage).min(1).max(100),
+  .strictObject({
+    model: slug,
+    messages: z
+      .array(
+        z.union([
+          z.strictObject({ role: z.enum(["system", "assistant"]), content: text }),
+          z.strictObject({ role: z.literal("user"), content: z.union([text, z.array(part).min(1).max(32)]) }),
+        ]),
+      )
+      .min(1)
+      .max(100),
     temperature: z.number().min(0).max(2).optional(),
-    top_p: z.number().min(0).max(1).optional(),
-    max_tokens: z.number().int().min(1).max(100000).optional(),
+    top_p: top.optional(),
+    topP: top.optional(),
+    max_tokens: max.optional(),
+    maxTokens: max.optional(),
+    response_format: format.optional(),
+    responseFormat: format.optional(),
     stream: z.boolean().default(false),
-    stop: z.union([z.string(), z.array(z.string()).max(4)]).optional(),
+    stop: z.union([text, z.array(text).min(1).max(4)]).optional(),
   })
-  .strict();
+  .refine(
+    (v) =>
+      !(
+        (v.maxTokens && v.max_tokens) ||
+        (v.topP !== undefined && v.top_p !== undefined) ||
+        (v.responseFormat && v.response_format) ||
+        (v.stream && (v.responseFormat || v.response_format))
+      ),
+  )
+  .transform((v) => ({
+    ...v,
+    maxTokens: v.max_tokens ?? v.maxTokens ?? 512,
+    topP: v.top_p ?? v.topP,
+    json: !!(v.response_format ?? v.responseFormat),
+  }));
+export const embeddingBody = z.strictObject({
+  model: slug,
+  input: z.union([text, z.array(text).min(1).max(64)]),
+});
+export const rankBody = z.strictObject({
+  model: slug,
+  query: text,
+  documents: z.array(text).min(1).max(100),
+  top_n: z.int().positive().max(100).optional(),
+});

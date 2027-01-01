@@ -1,3 +1,4 @@
+import { registerOperations } from "./operations.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { requireAdminSession, requireAllowedOriginForUnsafeMethods } from "../../auth/admin-auth.js";
 import { parseInput, parseIntParam, parseUuid } from "../../lib/validate.js";
@@ -67,6 +68,7 @@ export async function registerAdminResourceRoutes(app: FastifyInstance, services
   await app.register(async (scope) => {
     scope.addHook("onRequest", requireAdminSession(services));
     const db = services.db;
+    registerOperations(scope, services);
 
     // ----- Applications -----------------------------------------------------------------
 

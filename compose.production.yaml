@@ -1,0 +1,52 @@
+x-gateway: &base
+  build: .
+  image: rayneops-gateway:local
+  mem_limit: 768m
+  cpus: 1.5
+  security_opt: ["no-new-privileges:true"]
+  depends_on:
+    postgres:
+      condition: service_healthy
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1.5
+    environment:
+      POSTGRES_DB: rayneops_gateway
+      POSTGRES_USER: rayneops_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?required}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?required}
+    volumes:
+      - gateway-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rayneops_owner -d rayneops_gateway"]
+      interval: 5s
+      retries: 15
+  migrate:
+    <<: *base
+    command: ["node", "dist/db/migrate.js"]
+    healthcheck:
+      disable: true
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://rayneops_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/rayneops_gateway
+  gateway:
+    <<: *base
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    read_only: true
+    ports: ["127.0.0.1:3300:3000"]
+    environment:
+      DATABASE_URL: postgresql://rayneops_app:${APP_DB_PASSWORD}@postgres:5432/rayneops_gateway
+      CLIENT_KEY_PEPPER: ${CLIENT_KEY_PEPPER:?required}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      AUTHORIZED_FREE_MODELS: ${AUTHORIZED_FREE_MODELS:-}
+volumes:
+  gateway-data:

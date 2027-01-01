@@ -21,4 +21,7 @@ export interface Services {
   rawDatabase?: Database;
   /** Provider registry for routing requests to AI providers. */
   providerRegistry: ProviderRegistry;
+  timeout?: number;
+  retries?: number;
+  live?: string[];
 }

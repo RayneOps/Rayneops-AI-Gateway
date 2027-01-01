@@ -11,7 +11,7 @@ This document describes what the Gateway protects, how, and what it does not yet
 | Admin session tokens         | Equivalent to being signed in as the owner                | SHA-256 hashes in `admin_sessions`; plaintext only in the browser cookie |
 | CSRF tokens                  | Protect owner writes from cross-site forgery              | SHA-256 hash in `admin_sessions`                                         |
 | Pepper (`CLIENT_KEY_PEPPER`) | Makes stolen key hashes useless without the server secret | Local `.env` now; secret manager in production                           |
-| Provider credentials         | Access to NVIDIA, OpenRouter, Gemini                      | Not in Phase 2. Phase 3 stores them server-side only                     |
+| Provider credentials         | Access to NVIDIA, OpenRouter, Gemini                      | Environment only                                                         |
 | Audit log                    | Evidence of who did what                                  | `audit_events`, append-only                                              |
 | Application metadata         | Business-sensitive names and descriptions                 | `applications`                                                           |
 
@@ -108,7 +108,7 @@ Application and admin authentication share no code path. `requireApplicationKey`
 
 - Pino redacts configured field names at any depth one level from the root and in request headers (`authorization`, `cookie`, `x-csrf-token`, `set-cookie`).
 - Request objects are not logged. Only the method and path (without query string) are.
-- Prompts and message content are redacted by default. Phase 3 must keep this policy.
+- Prompts and message content are redacted by default.
 - The database health check logs the error class and message only, never the connection string.
 
 ## 9. Known gaps and accepted risks
@@ -131,5 +131,11 @@ Application and admin authentication share no code path. `requireApplicationKey`
 - [ ] `TRUST_PROXY=true` only behind the reverse proxy you control.
 - [ ] Application role has no DDL rights; owner role used only for migrations.
 - [ ] HTTPS terminated at a reverse proxy with a valid certificate.
-- [ ] Backups tested with a restore drill (the runbook is delivered in Phase 6).
+- [ ] Backups tested with a restore drill.
 - [ ] `npm audit --omit=dev` clean; development advisories reviewed.
+
+## V1 release gates
+
+Bind to loopback or an isolated network. Restrict the entire /admin prefix to the owner VPN at ingress. Keep CORS exact and never expose PostgreSQL. The runtime uses a separate DML role. Use verified TLS for any remote database. Protect container environment access. Provider redirects are refused and remote image URLs are rejected. No model output is rendered as HTML. Do not put secrets in metadata or URLs. Export audit logs to separate secured storage for stronger tamper resistance.
+
+The spend gate depends on operator attestation and upstream account restrictions. Do not configure accounts that could accrue charges. No automated license, residency, data classification or billing verification exists. Use synthetic inputs only pending review. Treat provider response size, client disconnect handling, per-process cooldowns and high-volume usage queries as release review items.

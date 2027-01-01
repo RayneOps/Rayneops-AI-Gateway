@@ -4,7 +4,11 @@ import { createDatabase, pingDatabase } from "./db/client.js";
 import { buildApp } from "./app.js";
 import { listModels } from "./services/models.js";
 import { ProviderRegistryImpl } from "./providers/registry/provider-registry.js";
-import { initializeProviderAdapters, updateProviderModelMap, shutdownProviderAdapters } from "./providers/providers.js";
+import {
+  initializeProviderAdapters,
+  updateProviderModelMap,
+  shutdownProviderAdapters,
+} from "./providers/providers.js";
 
 /**
  * Process entry point.
@@ -28,19 +32,17 @@ async function main(): Promise<void> {
   // Create provider registry
   const providerRegistry: ProviderRegistryImpl = new ProviderRegistryImpl();
 
+  await initializeProviderAdapters(config, providerRegistry);
   // Load models from database and update provider registry
   const models = await listModels(database.orm);
   updateProviderModelMap(providerRegistry, models);
-
-  // Initialize provider adapters
-  await initializeProviderAdapters(config, providerRegistry);
 
   const app = await buildApp({
     config,
     checkDatabase: () =>
       pingDatabase(database.sql, 2000, (error) => {
         // Log the error class and message only (no connection string, no credentials).
-        app.log.warn({ errorName: error.name, errorMessage: error.message }, "database health check failed");
+        app.log.warn({ errorName: error.name }, "database health check failed");
       }),
     services: {
       db: database.orm,
@@ -50,13 +52,16 @@ async function main(): Promise<void> {
       allowedOrigins: config.CORS_ALLOWED_ORIGINS,
       rawDatabase: database,
       providerRegistry,
+      timeout: config.PROVIDER_TIMEOUT_MS,
+      retries: config.PROVIDER_MAX_RETRIES,
+      live: config.AUTHORIZED_FREE_MODELS.split(","),
     },
   });
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, "shutting down");
-    await shutdownProviderAdapters(providerRegistry);
     await app.close();
+    await shutdownProviderAdapters(providerRegistry);
     await database.close();
     process.exit(0);
   };

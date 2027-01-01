@@ -94,6 +94,7 @@ export const applications = pgTable(
     slug: text("slug").notNull(),
     description: text("description").notNull().default(""),
     status: text("status").notNull().default("active"),
+    policy: jsonb("policy").notNull().default({}),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -168,7 +169,7 @@ export const models = pgTable(
   (t) => [
     uniqueIndex("models_alias_uq").on(t.alias),
     uniqueIndex("models_provider_model_uq").on(t.provider, t.providerModelId),
-    check("models_provider_ck", sql`${t.provider} in ('openrouter', 'nvidia', 'gemini')`),
+    check("models_provider_ck", sql`${t.provider} in ('openrouter', 'nvidia', 'gemini','mock')`),
     check("models_alias_format_ck", sql`${t.alias} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
   ],
 );
@@ -212,6 +213,11 @@ export const usageEvents = pgTable(
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     totalTokens: integer("total_tokens"),
+    actualModel: text("actual_model"),
+    retries: integer("retries").notNull().default(0),
+    reserved: integer("reserved").notNull().default(0),
+    pending: boolean("pending").notNull().default(false),
+    costMicros: integer("cost_micros"),
     providerRequestId: text("provider_request_id"),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   },

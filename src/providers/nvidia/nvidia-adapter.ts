@@ -1,6 +1,4 @@
-import {
-  BaseProviderAdapter,
-} from "../interfaces/base-adapter.js";
+import { BaseProviderAdapter } from "../interfaces/base-adapter.js";
 import type {
   ProviderCapabilities,
   ChatCompletionRequest,
@@ -69,18 +67,7 @@ export class NvidiaAdapter extends BaseProviderAdapter {
     audio: false,
     functionCalling: false,
   };
-  readonly supportedModels: string[] = [
-    "meta/llama-3.1-405b-instruct",
-    "meta/llama-3.1-70b-instruct",
-    "meta/llama-3.1-8b-instruct",
-    "nvidia/nemotron-3-ultra",
-    "nvidia/nemotron-3-ultra-550b-a55b",
-    "google/gemma-2-9b-it",
-    "google/gemma-2-27b-it",
-    "mistralai/mistral-7b-instruct-v0.3",
-    "microsoft/phi-3.5-mini-instruct",
-    "upstage/solar-10.7b-instruct",
-  ];
+  readonly supportedModels: string[] = [];
 
   protected readonly defaultBaseUrl = "https://integrate.api.nvidia.com/v1";
   protected readonly defaultTimeoutMs = 120000;
@@ -94,8 +81,9 @@ export class NvidiaAdapter extends BaseProviderAdapter {
     const nvidiaRequest = this.transformRequest(request);
     const url = `${this.getBaseUrl()}/chat/completions`;
 
-    const { data, response } = await this.fetchWithRetry<NvidiaChatResponse>(url, {
+    const { data, response } = await this.fetchJson<NvidiaChatResponse>(url, {
       method: "POST",
+      signal: request.signal,
       body: JSON.stringify(nvidiaRequest),
     });
 
@@ -112,6 +100,7 @@ export class NvidiaAdapter extends BaseProviderAdapter {
 
     const response = await this.fetchStream(url, {
       method: "POST",
+      signal: request.signal,
       body: JSON.stringify(nvidiaRequest),
     });
 
@@ -141,11 +130,12 @@ export class NvidiaAdapter extends BaseProviderAdapter {
             const chunk = JSON.parse(trimmed.slice(6)) as NvidiaStreamChunk;
             yield this.transformStreamChunk(chunk);
           } catch {
-            // Ignore parse errors in streaming
+            throw new Error("Invalid SSE");
           }
         }
       }
     } finally {
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }
@@ -154,6 +144,7 @@ export class NvidiaAdapter extends BaseProviderAdapter {
     const url = `${this.getBaseUrl()}/models`;
     const response = await fetch(url, {
       method: "GET",
+      redirect: "error",
       headers: this.getHeaders(),
       signal: AbortSignal.timeout(10000),
     });
@@ -226,6 +217,7 @@ export class NvidiaAdapter extends BaseProviderAdapter {
       object: "chat.completion.chunk",
       created: chunk.created,
       model: chunk.model,
+      usage: readUsage(chunk),
       choices: chunk.choices.map((choice) => ({
         index: choice.index,
         delta: {
@@ -236,4 +228,11 @@ export class NvidiaAdapter extends BaseProviderAdapter {
       })),
     };
   }
+}
+function readUsage(chunk: unknown) {
+  const u = (chunk as { usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } })
+    .usage;
+  return u
+    ? { promptTokens: u.prompt_tokens, completionTokens: u.completion_tokens, totalTokens: u.total_tokens }
+    : undefined;
 }

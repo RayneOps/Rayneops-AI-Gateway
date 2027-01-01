@@ -27,7 +27,7 @@ The command refuses to run if an owner already exists. This phase supports exact
 
 ## 2. Sign in
 
-Use the admin UI when it is available (Phase 5). Until then, sign in with curl (or PowerShell) to get a session:
+Visit /admin on the configured origin. The browser keeps CSRF state in memory, so reloading requires sign-in. For CLI access use the following request.
 
 ```powershell
 $body = @{ email = "<your-email@example.com>"; password = "<your-password>" } | ConvertTo-Json
@@ -117,7 +117,7 @@ Re-enable with `/enable`. Keys are not changed by disabling, so they work again 
 
 ## 8. Register a model and grant access
 
-**Step 1: get the provider model ID from the provider's own documentation or account listing.** Do not guess it, and do not use names from memory. Provider model IDs change. Confirm them before creating a model. Phase 3 will verify them against the live provider before routing.
+**Step 1: get the provider model ID from the provider's own documentation or account listing.** Do not guess it, and do not use names from memory. Provider model IDs change. Confirm them before creating a model. Read PROVIDERS.md before authorizing any external model.
 
 **Step 2: register the model with an alias.** The alias is what applications will request.
 
@@ -150,7 +150,7 @@ Revoke with `DELETE` on the same path.
 
 ## 9. Review activity and the audit log
 
-Application activity (key counts; usage counts appear after Phase 4):
+Application activity (key counts; usage counts):
 
 ```powershell
 Invoke-RestMethod -Uri "http://127.0.0.1:3000/admin/api/v1/applications/$appId/activity" -WebSession $session
@@ -198,3 +198,7 @@ If a key or your password may be exposed:
 - Commit `.env` or any file containing secrets. Check with `git status` before every commit.
 - Use a shared computer or shared browser for the admin session.
 - Give a client application the owner session cookie. Applications use their own keys only.
+
+## Operations
+
+Use Applications to select a record, grant or revoke aliases, or disable all its keys indirectly by disabling the application. API Keys supports issuance, rotation and revocation. Enter expiry as an ISO timestamp with timezone. Save new secrets immediately. Models accepts capability JSON. Budgets and Limits replaces the application's policy. Settings can pause routing globally or disable provider IDs. Credentials are changed outside the UI. The playground lists enabled mock aliases and requires a separately issued, budgeted application key. Use synthetic prompts only. Usage Analytics filters and exports the latest 500 records. Applications lists up to 200, with further pages available through the API.
