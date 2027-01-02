@@ -228,3 +228,5 @@ docs/                       Architecture, API, security, admin guide, Phase 2 re
 - Audit metadata must not contain secret-like keys. The guard enforces this and tests cover it.
 - Do not let client input choose an upstream URL. Provider URLs come from trusted adapter code only.
 - Run `npm audit --omit=dev` before adding dependencies. Known development-only findings are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+[Nemotron Ultra setup, controls and rollback](docs/ENGINEER.md)
