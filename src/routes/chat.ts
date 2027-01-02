@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { eq } from "drizzle-orm";
 import { requireApplicationKey } from "../auth/application-auth.js";
 import { parseInput } from "../lib/validate.js";
+import { ObjectFailure } from "../providers/nvidia/object.js";
 import { GatewayError } from "../lib/errors.js";
 import { chatCompletionBody, embeddingBody, rankBody } from "./schemas.js";
 import { assertModelPermitted, listPermittedModels } from "../services/models.js";
@@ -169,6 +170,7 @@ export async function registerChatRoutes(app: FastifyInstance, s: Services) {
           if (event.provider === "mock") event.costMicros = 0;
           return result;
         } catch (e) {
+          if(e instanceof ObjectFailure) measured=e.measured;
           const error =
             e instanceof GatewayError
               ? e

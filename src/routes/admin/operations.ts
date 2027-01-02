@@ -11,6 +11,9 @@ export function registerOperations(scope: FastifyInstance, s: Services) {
   const db = s.db;
   scope.get("/operations", async () => ({
     settings: await controls(db),
+    engineerAllowed: !!s.live?.includes("nvidia/nvidia/nemotron-3-ultra-550b-a55b"),
+    timeoutMs: s.timeout,
+    environment: s.secureCookies ? "production" : "development",
     providers: PROVIDERS.map((id) => ({
       id,
       configured: !!s.providerRegistry.get(id)?.isConfigured(),
