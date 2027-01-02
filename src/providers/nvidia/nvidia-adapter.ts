@@ -7,7 +7,9 @@ import type {
 } from "../interfaces/types.js";
 import { ProviderError } from "../interfaces/errors.js";
 
+import { ObjectFailure, readObject } from "./object.js";
 interface NvidiaChatRequest {
+  response_format?: { type: "json_object" };
   model: string;
   messages: Array<{
     role: "system" | "user" | "assistant";
@@ -60,6 +62,7 @@ export class NvidiaAdapter extends BaseProviderAdapter {
   readonly providerName = "NVIDIA";
   readonly capabilities: ProviderCapabilities = {
     chatCompletion: true,
+    jsonObject: true,
     streaming: true,
     systemPrompt: true,
     conversationHistory: true,
@@ -81,6 +84,19 @@ export class NvidiaAdapter extends BaseProviderAdapter {
     const nvidiaRequest = this.transformRequest(request);
     const url = `${this.getBaseUrl()}/chat/completions`;
 
+    if (request.json) {
+      const response = await this.fetchStream(url, {
+        method: "POST",
+        signal: request.signal,
+        body: JSON.stringify(nvidiaRequest),
+      });
+      const data = await readObject(response);
+      if (data.model !== request.model) throw new ObjectFailure("unexpected_model", data.usage);
+      return this.transformResponse(
+        data as NvidiaChatResponse,
+        response.headers.get("x-request-id") || undefined,
+      );
+    }
     const { data, response } = await this.fetchJson<NvidiaChatResponse>(url, {
       method: "POST",
       signal: request.signal,
@@ -152,12 +168,20 @@ export class NvidiaAdapter extends BaseProviderAdapter {
   }
 
   private transformRequest(request: ChatCompletionRequest, isStream = false): NvidiaChatRequest {
+    if (
+      request.json &&
+      (isStream ||
+        request.stream ||
+        request.messages.some((m) => m.role === "tool" || typeof m.content !== "string"))
+    )
+      throw new ObjectFailure("unsupported_object_input");
     const messages = request.messages
       .filter((msg) => msg.role !== "tool")
       .map((msg) => this.transformMessage(msg));
 
     return {
       model: request.model,
+      response_format: request.json ? { type: "json_object" } : undefined,
       messages,
       temperature: request.temperature ?? 0.7,
       top_p: request.topP ?? 1.0,

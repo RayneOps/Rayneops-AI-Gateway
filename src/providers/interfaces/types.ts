@@ -8,6 +8,7 @@ import type { ModelView } from "../../services/models.js";
  */
 
 export interface ProviderCapabilities {
+  jsonObject?: boolean;
   chatCompletion: boolean;
   streaming: boolean;
   systemPrompt: boolean;

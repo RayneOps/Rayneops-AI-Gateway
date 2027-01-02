@@ -23,7 +23,8 @@ export function features(m: ModelView, a: ProviderAdapter) {
     chat,
     stream: chat && a.capabilities.streaming && (mock || c.stream === true),
     vision: chat && a.capabilities.vision && c.vision === true,
-    json: chat && (mock || (c.json === true && m.provider !== "nvidia")),
+    json:
+      chat && (mock || (c.json === true && (m.provider !== "nvidia" || a.capabilities.jsonObject === true))),
     embedding: mock && m.providerModelId === "embedding",
     rerank: mock && m.providerModelId === "rerank",
     image: false,
@@ -38,7 +39,8 @@ export async function route<T>(
   signal: AbortSignal,
   execute: (a: ProviderAdapter, m: ModelView, n: number) => Promise<T>,
 ) {
-  const fallback = primary.capabilities.fallback;
+  const fallback =
+    required.includes("json") && primary.provider === "nvidia" ? undefined : primary.capabilities.fallback;
   const aliases = [
     primary.alias,
     ...(typeof fallback === "string" && required.includes("chat") && !required.includes("stream")
